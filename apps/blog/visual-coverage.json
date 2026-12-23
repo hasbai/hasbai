@@ -48,6 +48,12 @@
       ]
     },
     {
+      "source": "src/routes/market/+page.svelte",
+      "scenarios": [
+        "market"
+      ]
+    },
+    {
       "source": "src/routes/tags/[tag]/+page.svelte",
       "scenarios": [
         "reading"
@@ -243,6 +249,24 @@
             "translation-notification.png",
             "translation-notification-dark.png",
             "translation-error-notification.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "market",
+      "kind": "screenshot",
+      "evidence": [
+        {
+          "spec": "e2e/blog.spec.ts",
+          "test": "market page renders TradingView chart, signal markers, filters and dark theme",
+          "projects": [
+            "iphone",
+            "desktop"
+          ],
+          "snapshots": [
+            "market.png",
+            "market-dark.png"
           ]
         }
       ]

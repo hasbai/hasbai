@@ -40,6 +40,7 @@ catalog:
   jose: 6.2.12
   jsdom: 30.0.1
   katex: 0.16.47
+  lightweight-charts: 5.4.0
   markmap-lib: 0.18.12
   markmap-view: 0.18.12
   mermaid: 11.17.2

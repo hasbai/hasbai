@@ -21,6 +21,7 @@
 | 安全渲染、数学、引用、图表与源码保真 | [共享 MARKDOWN](../MARKDOWN.md)（源码：`packages/markdown`） |
 | 当前能力与未验收项 | [PROGRESS](PROGRESS.md) |
 | 历史迁移、政策与 MCP 交付证据 | [history/DELIVERY](history/DELIVERY.md) |
+| 独立页【看盘】(`/market`) | 只读代理 `TRADE_BOT_SERVICE`（`trade-bot`）`/api/market/*`，`lightweight-charts` K 线与信号标记 |
 | 本地检查、Linux 截图与交付 | [共享 TESTING](../TESTING.md) |
 
 源码路径相对 `apps/blog`。数据库迁移与共享包路径相对仓库根。`pnpm dev:blog` 启动 5174。`build` 包含真实 workerd 启动检查，不得只用 Vite 或 Node 预览验收 Worker。

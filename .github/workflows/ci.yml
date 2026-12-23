@@ -6,16 +6,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# The newest run of a PR cancels older ones, so the latest check suite always decides the PR status.
+# PR runs never share a group: the newest run cancels older ones by id in supersede.mjs.
 concurrency:
-  group: hasbai-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: hasbai-ci-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
+      actions: write
     outputs:
       financial: ${{ steps.plan.outputs.financial }}
       blog: ${{ steps.plan.outputs.blog }}
@@ -24,37 +25,44 @@ jobs:
       images: ${{ steps.plan.outputs.images }}
       ai: ${{ steps.plan.outputs.ai }}
     steps:
-      # The agent adds `ci:<app>` or `ci:all` only when frontend changes alter UI. A PR without `ci:` labels skips all visual jobs; workflow_dispatch runs all visual jobs.
-      - id: plan
-        name: "Plan from ci: labels"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cancel older runs of this PR
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: node scripts/ci/supersede.mjs
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python3 scripts/ci/public-safety.py
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+      - run: pnpm --filter . install --frozen-lockfile
+      - run: pnpm check:dependencies
+      - run: node --test scripts/ci/*.test.mjs scripts/ship/*.test.mjs
+      - run: python3 -m unittest discover -s scripts/ci -p '*_test.py' -v
+      # The agent adds `ci:<app>` or `ci:all` only when frontend changes alter UI.
+      # Omitting `ci:` labels (or setting `ci:none`) skips all visual jobs; workflow_dispatch runs all.
+      - id: scope
+        name: Read declared CI scope
+        shell: bash
         run: |
+          pr="${{ github.event.pull_request.number }}"
           labels=""
-          if [ -n "$PR" ]; then
-            all=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
-            labels=$(echo "$all" | grep '^ci:' || true)
-          fi
-          echo "labels: ${labels:-none}"
-          run_all=false
-          if [ -z "$PR" ] || echo "$labels" | grep -qx 'ci:all'; then
-            run_all=true
-          fi
-          planned=""
-          for app in financial blog zboard tavern images ai; do
-            if [ "$run_all" = true ] || echo "$labels" | grep -qx "ci:$app"; then
-              value=true
-              planned=1
-            else
-              value=false
-            fi
-            echo "$app=$value" >> "$GITHUB_OUTPUT"
-          done
-          if [ -n "$labels" ] && [ -z "$planned" ]; then
-            echo 'No ci: label names a visual app. Use ci:<app> or ci:all, or omit ci: labels when UI does not change.'
-            exit 1
-          fi
+          if [ -n "$pr" ]; then labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/labels" --jq '.[].name'); fi
+          { echo 'labels<<EOF'; echo "$labels"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: plan
+        run: node scripts/ci/scope.mjs
+        env:
+          CI_LABELS: ${{ steps.scope.outputs.labels }}
   financial:
     needs: changes
     if: needs.changes.outputs.financial == 'true'
@@ -82,18 +90,17 @@ jobs:
   gate:
     name: Hasbai CI
     needs: [changes, financial, blog, zboard, tavern, images, ai]
-    if: always()
-    runs-on: ubuntu-latest
+    # Runs after failed or skipped needs so it can judge them, but not in a cancelled run:
+    # supersede.mjs cancels older PR runs, and their unfinished `changes` would make the gate fail.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      # A planned app must succeed and an unplanned app must be skipped. Failed, cancelled or missing results fail the gate.
-      - run: |
-          test "$(jq -r '.changes.result' <<<"$NEEDS")" = success || { echo 'Change analysis did not pass.'; exit 1; }
-          for app in financial blog zboard tavern images ai; do
-            plan=$(jq -r ".changes.outputs.$app" <<<"$NEEDS")
-            result=$(jq -r ".$app.result" <<<"$NEEDS")
-            expected=skipped; [ "$plan" = true ] && expected=success
-            echo "$app: plan=$plan result=$result"
-            [ "$result" = "$expected" ] || { echo "$app: expected $expected, received $result"; exit 1; }
-          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/ci/gate.mjs
         env:
-          NEEDS: ${{ toJSON(needs) }}
+          CI_PLAN: ${{ toJSON(needs.changes.outputs) }}
+          CI_NEEDS: ${{ toJSON(needs) }}

@@ -441,6 +441,31 @@ try {
   assert.equal(spyState.last_5m_ts, spyNewestTs);
   assert.equal(spyState.lease_owner, null);
 
+  // 8b. Read-only market API returns overview, chart (5m/15m/1h/1d), and signals with snapped barTime
+  const overviewRes = await runtime.dispatchFetch('https://trade-bot.test/api/market/overview');
+  assert.equal(overviewRes.status, 200);
+  const overviewBody = await overviewRes.json();
+  assert.equal(overviewBody.ok, true);
+  assert.ok(overviewBody.tickers.some((t) => t.symbol === 'QQQ'));
+  const qqqTicker = overviewBody.tickers.find((t) => t.symbol === 'QQQ');
+  assert.equal(qqqTicker.metrics?.st1h, undefined, 'must strip internal SuperTrend seed');
+
+  for (const tf of ['5m', '15m', '1h', '1d']) {
+    const chartRes = await runtime.dispatchFetch(`https://trade-bot.test/api/market/chart?symbol=QQQ&tf=${tf}`);
+    assert.equal(chartRes.status, 200, `expected 200 for tf=${tf}`);
+    const chartBody = await chartRes.json();
+    assert.equal(chartBody.ok, true);
+    assert.equal(chartBody.tf, tf);
+    assert.ok(chartBody.candles.length > 0, `expected candles for tf=${tf}`);
+  }
+
+  const sigListRes = await runtime.dispatchFetch('https://trade-bot.test/api/market/signals?symbol=QQQ&limit=20');
+  assert.equal(sigListRes.status, 200);
+  const sigListBody = await sigListRes.json();
+  assert.equal(sigListBody.ok, true);
+  assert.ok(sigListBody.signals.length >= 2);
+  assert.ok(sigListBody.stats.length >= 1);
+
   // 8. Disabled watchlist is honored (no fallback to default QQQ)
   await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
     method: 'POST',

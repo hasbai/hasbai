@@ -2,6 +2,7 @@ export const reservedPageSlugs = [
   "articles",
   "notes",
   "timeline",
+  "market",
   "tags",
   "contents",
   "studio",

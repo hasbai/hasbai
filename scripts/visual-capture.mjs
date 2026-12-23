@@ -26,7 +26,11 @@ run('pnpm', ['build']);
 const e2eEnv = appName === 'financial'
   ? { VITE_DATA_API_URL: 'http://127.0.0.1:4173/test-api' }
   : appName === 'blog'
-    ? { PUBLIC_DATA_API_URL: 'http://127.0.0.1:4180/rest/v1', PUBLIC_ANONYMOUS_AUTH_URL: 'http://127.0.0.1:4180/auth' }
+    ? {
+        PUBLIC_DATA_API_URL: 'http://127.0.0.1:4180/rest/v1',
+        PUBLIC_ANONYMOUS_AUTH_URL: 'http://127.0.0.1:4180/auth',
+        TRADE_BOT_API_URL: 'http://127.0.0.1:4180/trade-bot',
+      }
     : {};
 run('pnpm', ['exec', 'vite', 'build', '--mode', 'e2e'], { ...process.env, ...e2eEnv });
 if (appName !== 'blog') run('node', [appName === 'financial' ? 'scripts/prepare-browser-build.mjs' : '../financial/scripts/prepare-browser-build.mjs']);

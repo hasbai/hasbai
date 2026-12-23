@@ -29,6 +29,7 @@
     "@tiptap/starter-kit": "catalog:",
     "hono": "catalog:",
     "i18next": "catalog:",
+    "lightweight-charts": "catalog:",
     "svelte": "catalog:",
     "tw-animate-css": "catalog:",
     "zod": "catalog:",

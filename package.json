@@ -3,7 +3,12 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
+    "check:dependencies": "node scripts/ci/dependencies.mjs",
+    "ship": "node --use-env-proxy scripts/ship/cli.mjs",
     "dev": "pnpm --filter financial dev",
     "build": "pnpm --filter financial build",
     "typecheck": "pnpm --filter financial typecheck",
@@ -33,5 +38,8 @@
     "visual:images": "node scripts/visual-linux.mjs images",
     "visual:ai": "node scripts/visual-linux.mjs ai",
     "dev:ai": "pnpm --filter ai-service dev"
+  },
+  "devDependencies": {
+    "yaml": "catalog:"
   }
 }

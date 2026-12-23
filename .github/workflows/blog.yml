@@ -25,9 +25,11 @@ jobs:
           DEBUG: pw:webserver
           PUBLIC_DATA_API_URL: http://127.0.0.1:4180/rest/v1
           PUBLIC_ANONYMOUS_AUTH_URL: http://127.0.0.1:4180/auth
+          TRADE_BOT_API_URL: http://127.0.0.1:4180/trade-bot
       - run: pnpm test:e2e
         env:
           VISUAL_COVERAGE_GATE: '1'
+          TRADE_BOT_API_URL: http://127.0.0.1:4180/trade-bot
           DEBUG: pw:webserver
           PUBLIC_DATA_API_URL: http://127.0.0.1:4180/rest/v1
           PUBLIC_ANONYMOUS_AUTH_URL: http://127.0.0.1:4180/auth

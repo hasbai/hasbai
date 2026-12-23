@@ -25,6 +25,23 @@
 
 主代理在本地完成修改与全部非 Playwright 检查，不拆分子任务或多轮复核。源码与环境未变且检查已通过时，不重复执行。大计划、重复失败与长任务保留 architect 审查要求。
 
+## 交付入口：`pnpm ship`
+
+在仓库根目录运行单个命令完成本地检查、安全扫描、依赖校验、提交推送、PR 创建/更新、并行等待 `Hasbai CI` 与 Review，并在用户明确批准合并前停在 `ready_to_merge`：
+
+```sh
+pnpm ship -- -m "<commit message>" --scope <financial,blog,zboard,tavern,images,ai|all|none> --no-merge [--branch <name>]
+```
+
+- **严禁自动合并 PR**：Agent 交付 PR 时必须传入 `--no-merge`，待 CI 与 Review 通过后向用户汇报 PR 链接、检查与审阅状态并请求明确批准合并。获批后再运行 `pnpm ship`（不带 `--no-merge`）执行 squash 合并与 Cloudflare 自动部署核验。
+- **处理审核意见必须 Resolve Conversation**：收到 `address_review` 后，除针对 `review.findings` 修复并附 `--reply` 说明外，必须通过 GraphQL `resolveReviewThread` 逐条关闭所有已处理的 inline review thread。
+- 常用选项：`--check-only`、`--dry-run`、`--no-merge`、`--no-review`、`--no-deploy-wait`、`--reply "<说明>"`、`--request-review`、`--stage staged|files --files a,b`。
+- 退出码与 `next_action`（stdout 输出结构化 JSON）：
+  - `0`：`ready_to_merge`（停在合并前等待用户批准）、`merged` / `done`（获批合并后）、`checks_passed` / `dry_run`，`next_action: "none"`。
+  - `1`：失败，按 `next_action` 处理后重跑 `pnpm ship -- --no-merge`：`fix_checks`、`fix_ci`、`address_review`、`resolve_merge`、`investigate_deploy`、`fix_input`。
+  - `2`：等待超时（`ci_pending` / `review_pending` / `deploy_pending` / `deploy_unverified`），`next_action: "retry_ship"`，重跑续等。
+- 根级共享校验：`pnpm check:dependencies`（校验 `pnpm-workspace.yaml` 精确 catalog 与单锁文件）、`python3 scripts/ci/public-safety.py`（扫描索引防凭据与本地环境文件入库）。
+
 ## 按需 PR、Code Review 与合并请求
 
 只有代码变更必须走 PR。纯文档、skills 及不影响前端输出的数据库或维护脚本改动见 [直推](#直推)。
