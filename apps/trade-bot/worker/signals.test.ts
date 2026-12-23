@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatSignalMessage } from './notify';
 import { emptyEvalState, evaluateMarket, signedReturnPct } from './signals';
 import type { Bar, DailyBar, QuoteSnapshot } from './tiingo';
 
@@ -516,6 +517,102 @@ describe('evaluateMarket signal engine', () => {
     });
     expect(withSameDay.metrics?.daily.ema20).toBe(withoutSameDay.metrics?.daily.ema20);
     expect(withSameDay.metrics?.daily.prevHigh).toBe(withoutSameDay.metrics?.daily.prevHigh);
+  });
+
+  describe.each([
+    { direction: 1, exit: 'EXIT_LONG', reversal: 'TREND_BEAR', title: '趋势转弱平多' },
+    { direction: -1, exit: 'EXIT_SHORT', reversal: 'TREND_BULL', title: '趋势转强平空' },
+  ] as const)('$exit on a 15m SuperTrend flip', ({ direction, exit, reversal, title }) => {
+    function flipFixture(warmup = 20 * 12) {
+      // Reverse on the first 5m bar of the final quarter hour and hold that price through its close.
+      const price = 100 + direction * 5;
+      const bars5m = buildSeries(
+        '2026-12-21T01:00:00Z',
+        warmup + 3,
+        (i) => i < warmup ? 100 + direction * (i - 11) * 0.05 : price,
+        () => 2000,
+      );
+      const market = { symbol: 'QQQ', bars1d: buildDaily(), snapshot: null };
+      const { nextState } = evaluateMarket({ ...market, bars5m: bars5m.slice(0, warmup), prevState: emptyEvalState() });
+      expect(nextState.last1hDir).toBe(direction);
+      expect(nextState.st15m?.direction).toBe(direction);
+      nextState.openPosition = {
+        direction,
+        entryTs: bars5m[11].ts,
+        entryPrice: 100,
+        entryKind: direction === 1 ? 'TREND_BULL' : 'TREND_BEAR',
+      };
+      return { ...market, bars5m, prevState: nextState };
+    }
+
+    it('waits for the 15m close, exits a profitable position once and labels the Telegram title', () => {
+      const input = flipFixture();
+      const last = input.bars5m.at(-1)!;
+      const partial = evaluateMarket({ ...input, bars5m: input.bars5m.slice(0, -1), asOfTs: last.ts });
+      expect(partial.signals).toHaveLength(0);
+      expect(partial.nextState.openPosition).toEqual(input.prevState.openPosition);
+      expect(partial.nextState.last15mTs).toBe(input.prevState.last15mTs);
+
+      const { signals, nextState, metrics } = evaluateMarket({ ...input, prevState: partial.nextState });
+      expect(signals).toMatchObject([{
+        kind: exit, direction: -direction, ts: last.ts, price: last.close,
+        metrics: { exitTimeframe: '15m', h1SuperTrendDir: direction },
+      }]);
+      expect(signals[0].reason).toContain('15m SuperTrend(10,2.5)');
+      expect(signals[0].reason).toContain('+5%');
+      expect(formatSignalMessage(signals[0]).split('\n')[0]).toContain(`15m ${title}`);
+      expect(nextState.openPosition).toBeNull();
+      expect(metrics?.openPosition).toBeNull();
+      const repeat = evaluateMarket({ ...input, prevState: nextState });
+      expect(repeat.signals).toHaveLength(0);
+      expect(repeat.nextState.openPosition).toBeNull();
+    });
+
+    it.each([0, -1])('keeps the position when the flip has a signed gain of %i points', (gain) => {
+      const input = flipFixture();
+      const position = { ...input.prevState.openPosition!, entryPrice: input.bars5m.at(-1)!.close - direction * gain };
+      const result = evaluateMarket({ ...input, prevState: { ...input.prevState, openPosition: position } });
+      expect(result.nextState.st15m?.direction).toBe(-direction);
+      expect(result.signals).toHaveLength(0);
+      expect(result.nextState.openPosition).toEqual(position);
+    });
+
+    it('does not exit a profitable position stamped with the same 15m flip time', () => {
+      const input = flipFixture();
+      const position = { ...input.prevState.openPosition!, entryTs: input.bars5m.at(-1)!.ts };
+      const result = evaluateMarket({ ...input, prevState: { ...input.prevState, openPosition: position } });
+      expect(result.signals).toHaveLength(0);
+      expect(result.nextState.openPosition).toEqual(position);
+    });
+
+    it('keeps the original position until the 1H flip when 15m exits are disabled', () => {
+      const input = { ...flipFixture(), exitOnProfitable15mFlip: false };
+      const quarter = evaluateMarket(input);
+      expect(quarter.nextState.st15m?.direction).toBe(-direction);
+      expect(quarter.signals).toHaveLength(0);
+      expect(quarter.nextState.openPosition).toEqual(input.prevState.openPosition);
+
+      const last = input.bars5m.at(-1)!;
+      const rest = buildSeries(new Date(last.ts + 5 * 60_000).toISOString(), 9, () => last.close, () => last.volume);
+      const hour = evaluateMarket({ ...input, bars5m: [...input.bars5m, ...rest], prevState: quarter.nextState });
+      expect(hour.signals[0]).toMatchObject({ kind: exit, ts: rest.at(-1)!.ts, metrics: { exitTimeframe: '1h' } });
+    });
+
+    it('prioritizes the 1H exit before reversing on simultaneous flips and preserves legacy Telegram titles', () => {
+      const input = flipFixture(20 * 12 + 9);
+      const ts = input.bars5m.at(-1)!.ts;
+      const { signals, nextState } = evaluateMarket(input);
+      expect(nextState.st15m?.direction).toBe(-direction);
+      expect(signals).toMatchObject([
+        { kind: exit, ts, metrics: { exitTimeframe: '1h' } },
+        { kind: reversal, ts },
+      ]);
+      expect(nextState.openPosition).toMatchObject({ direction: -direction, entryKind: reversal, entryTs: ts });
+      expect(formatSignalMessage(signals[0]).split('\n')[0]).toContain(`1H ${title}`);
+      const legacy = { ...signals[0], metrics: { ...signals[0].metrics } };
+      delete legacy.metrics.exitTimeframe;
+      expect(formatSignalMessage(legacy).split('\n')[0]).toContain(`1H ${title}`);
+    });
   });
 
   it('emits EXIT_LONG on bearish 1H SuperTrend flip and tracks openPosition state', () => {

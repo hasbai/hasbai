@@ -618,32 +618,39 @@ try {
     snapshot: null,
     prevState: emptyEvalState(),
   });
-  let cursorState = { ...warmRes.nextState, cooldowns: {} };
-  const evalStartTs = cursorState.last5mTs + 1;
-
-  const allSignals = [];
+  const evalStartTs = warmRes.nextState.last5mTs + 1;
   const lastTs = bars5m[bars5m.length - 1].ts;
-  while (cursorState.last5mTs < lastTs) {
-    const sinceTs = cursorState.last5mTs - EVAL_LOOKBACK_MS;
-    const nextBar = findFirstBarAtOrAfter(bars5m, cursorState.last5mTs + 1);
-    if (!nextBar) break;
-    const chunkEndTs = Math.min(lastTs, nextBar.ts + EVAL_CHUNK_MS);
-    const chunkBars = bars5m.filter((b) => b.ts >= sinceTs && b.ts <= chunkEndTs);
-    const { signals, nextState } = evaluateMarket({
-      symbol,
-      bars5m: chunkBars,
-      bars1d,
-      snapshot: null,
-      prevState: cursorState,
-    });
-    allSignals.push(...signals);
-    if (nextState.last5mTs <= cursorState.last5mTs) break;
-    cursorState = nextState;
+
+  // An early exit changes which later ENTRY becomes the tracked position. Replay each policy separately.
+  function replay(initialState, endTs, exitOnProfitable15mFlip) {
+    let cursorState = { ...initialState, openPosition: null, cooldowns: {} };
+    const allSignals = [];
+    while (cursorState.last5mTs < endTs) {
+      const sinceTs = cursorState.last5mTs - EVAL_LOOKBACK_MS;
+      const nextBar = findFirstBarAtOrAfter(bars5m, cursorState.last5mTs + 1);
+      if (!nextBar || nextBar.ts > endTs) break;
+      const chunkEndTs = Math.min(endTs, nextBar.ts + EVAL_CHUNK_MS);
+      const chunkBars = bars5m.filter((b) => b.ts >= sinceTs && b.ts <= chunkEndTs);
+      const { signals, nextState } = evaluateMarket({
+        symbol,
+        bars5m: chunkBars,
+        bars1d,
+        snapshot: null,
+        prevState: cursorState,
+        exitOnProfitable15mFlip,
+      });
+      allSignals.push(...signals);
+      if (nextState.last5mTs <= cursorState.last5mTs) break;
+      cursorState = nextState;
+    }
+    return { signals: allSignals, state: cursorState };
   }
 
+  const current = replay(warmRes.nextState, lastTs, true);
+  const baseline = replay(warmRes.nextState, lastTs, false);
   const seen = new Set();
   const dedupedSignals = [];
-  for (const sig of allSignals) {
+  for (const sig of current.signals) {
     const key = `${sig.symbol}|${sig.ts}|${sig.kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -691,13 +698,16 @@ try {
   const m15St = superTrend(bars15m, 10, 2.5);
   const h1St = superTrend(bars1h, 10, 3.0);
 
-  const signalsByBarTs = new Map();
-  for (const sig of dedupedSignals) {
-    const target = findFirstBarAtOrAfter(bars5m, sig.ts);
-    if (!target) continue;
-    const list = signalsByBarTs.get(target.ts) ?? [];
-    list.push(sig);
-    signalsByBarTs.set(target.ts, list);
+  function indexSignals(signals) {
+    const byTs = new Map();
+    for (const sig of signals) {
+      const target = findFirstBarAtOrAfter(bars5m, sig.ts);
+      if (!target) continue;
+      const list = byTs.get(target.ts) ?? [];
+      list.push(sig);
+      byTs.set(target.ts, list);
+    }
+    return byTs;
   }
 
   const strategies = [
@@ -723,27 +733,33 @@ try {
     ['C2_trend_flip_daily', { mode: 'trend_flip_daily' }],
   ];
 
-  const baseCtx = { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, signalsByBarTs, slippageBps };
-  const fullResults = [
-    ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: evalStartTs, endTs: lastTs }, opts)),
-    { ...runBuyAndHold(bars5m, evalStartTs, lastTs), rawTrades: [] },
-  ];
+  function compare(startTs, endTs, signals, baselineSignals) {
+    const ctx = { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, slippageBps, startTs, endTs };
+    const signalsByBarTs = indexSignals(signals);
+    const results = strategies.map(([name, opts]) => runStrategy(name, { ...ctx, signalsByBarTs }, opts));
+    const prior = runStrategy('0_BASELINE_1H_EXIT', {
+      ...ctx, signalsByBarTs: indexSignals(baselineSignals),
+    }, { mode: 'prod_unified' });
+    results.splice(1, 0, prior);
+    results.push({ ...runBuyAndHold(bars5m, startTs, endTs), rawTrades: [] });
+    return results;
+  }
 
+  const fullResults = compare(evalStartTs, lastTs, dedupedSignals, baseline.signals);
   const spanDays = (lastTs - bars5m[0].ts) / DAY_MS;
   let splitResults = null;
   if (spanDays >= 90) {
-    const midTs = evalStartTs + Math.floor((lastTs - evalStartTs) / 2);
+    // Split at the start of the midpoint UTC day. Keep indicator seeds but start both portfolios flat.
+    const midTs = Math.floor((evalStartTs + lastTs) / (2 * DAY_MS)) * DAY_MS - 1;
+    const first = replay(warmRes.nextState, midTs, true);
+    const oldFirst = replay(warmRes.nextState, midTs, false);
+    const second = replay(first.state, lastTs, true);
+    const oldSecond = replay(oldFirst.state, lastTs, false);
     splitResults = {
       h1Range: `${new Date(evalStartTs).toISOString().slice(0, 10)}..${new Date(midTs).toISOString().slice(0, 10)}`,
       h2Range: `${new Date(midTs + 1).toISOString().slice(0, 10)}..${new Date(lastTs).toISOString().slice(0, 10)}`,
-      h1: [
-        ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: evalStartTs, endTs: midTs }, opts)),
-        { ...runBuyAndHold(bars5m, evalStartTs, midTs), rawTrades: [] },
-      ],
-      h2: [
-        ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: midTs + 1, endTs: lastTs }, opts)),
-        { ...runBuyAndHold(bars5m, midTs + 1, lastTs), rawTrades: [] },
-      ],
+      h1: compare(evalStartTs, midTs, first.signals, oldFirst.signals),
+      h2: compare(midTs + 1, lastTs, second.signals, oldSecond.signals),
     };
   }
 

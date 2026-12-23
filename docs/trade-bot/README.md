@@ -1,6 +1,6 @@
 # Trade Bot 24×5 自动盯盘
 
-`apps/trade-bot` 是无前端的 Cloudflare Worker（`trade-bot.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`），将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至 Cloudflare D1（`trade-bot`），并复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。
+`apps/trade-bot` 是无前端的 Cloudflare Worker（`trade-bot.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`）。Worker 将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至 Cloudflare D1（`trade-bot`）。Worker 复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。
 
 ## 架构与约束
 
@@ -34,6 +34,20 @@
 | 异动与衰竭 | `5m` / `15m` | 分时段 `RVOL >= 2.0` + 最小量 + 点差过滤 + 1h 冷却；`15m RSI <= 24 / >= 78` 放量（4h 冷却） | `ANOMALY_UP (+1)` / `ANOMALY_DOWN (-1)`、`EXHAUSTION_HIGH (-1)` / `EXHAUSTION_LOW (+1)` |
 
 首次建档（`last_5m_ts === 0`）静默初始化，不推送历史信号。
+
+### 浮盈离场与回测
+
+已收盘的 `15m SuperTrend(10, 2.5)` 反向翻转时，检查当前持仓。多仓收盘价高于跟踪入场价，或空仓收盘价低于跟踪入场价时，发出平仓信号。浮盈按信号价格计算，未扣滑点。平本或浮亏时保留持仓，仍执行 `1H` 反转平仓规则。同一时刻先处理 `1H` 事件，新仓不在同一根柱子上提前平仓。离场后可按原规则重新入场。
+
+在 `apps/trade-bot` 目录运行以下命令。先只读导出 D1 快照，再用同一文件比较两档单边滑点。
+
+```sh
+node scripts/fetch-history.mjs --source d1-remote --symbol QQQ
+node scripts/backtest.mjs --file .local-trade-bot/QQQ-d1-snapshot.json --slippage-bps 2
+node scripts/backtest.mjs --file .local-trade-bot/QQQ-d1-snapshot.json --slippage-bps 5
+```
+
+`0_PROD_NEW_UNIFIED` 启用浮盈离场，`0_BASELINE_1H_EXIT` 仅在 `1H` 反转时平仓。两组独立跟踪持仓，均按下一根可用 K 线的开盘价模拟成交。数据跨度达到 90 天时，按时间中点所在 UTC 日的零点分段。后半段继承指标，清空持仓和冷却记录。交易胜率与下方 SQL 按信号统计的方向胜率口径不同。
 
 ## D1 表与胜率分析 SQL
 

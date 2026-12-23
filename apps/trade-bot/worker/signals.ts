@@ -90,6 +90,7 @@ export type TickerMetricsSnapshot = {
 };
 
 export type SignalMetrics = {
+  exitTimeframe?: '15m' | '1h';
   h1SuperTrendDir: -1 | 0 | 1;
   h1SuperTrendLine: number | null;
   h1Adx14: number | null;
@@ -256,6 +257,8 @@ export function evaluateMarket(params: {
   snapshot: QuoteSnapshot | null;
   prevState: TickerEvalState;
   asOfTs?: number;
+  /** Disable only to replay the previous 1H-only exit rule in the backtester. */
+  exitOnProfitable15mFlip?: boolean;
 }): { signals: MarketSignal[]; nextState: TickerEvalState; metrics: TickerMetricsSnapshot | null } {
   const { symbol, bars5m, bars1d, snapshot, prevState, asOfTs } = params;
   if (bars5m.length < 60) {
@@ -442,6 +445,28 @@ export function evaluateMarket(params: {
   let running1hDir: -1 | 0 | 1 = prevState.last1hDir;
   let runningPos: TrackedPosition | null = prevState.openPosition ? { ...prevState.openPosition } : null;
 
+  const emitExit = (
+    position: TrackedPosition,
+    timeframe: '1h' | '15m',
+    bar: Bar,
+    fireTs: number,
+    signalMetrics: SignalMetrics,
+  ) => {
+    const trigger = timeframe === '1h' ? '1H SuperTrend(10,3)' : '15m SuperTrend(10,2.5)';
+    const pnlPct = signedReturnPct(position.entryPrice, bar.close, position.direction);
+    const pnlText = `${pnlPct >= 0 ? '+' : ''}${pnlPct}%`;
+    signals.push({
+      symbol,
+      ts: fireTs,
+      kind: position.direction === 1 ? 'EXIT_LONG' : 'EXIT_SHORT',
+      direction: position.direction === 1 ? -1 : 1,
+      session: classifySession(bar.ts),
+      price: round(bar.close),
+      reason: `${trigger} 翻${position.direction === 1 ? '空' : '多'}，平${position.direction === 1 ? '多' : '空'}离场（${round(position.entryPrice)} → ${round(bar.close)}，${pnlText}）`,
+      metrics: { ...signalMetrics, exitTimeframe: timeframe },
+    });
+  };
+
   for (const ev of events) {
     if (ev.kind === 'h1') {
       const k = ev.idx;
@@ -456,18 +481,7 @@ export function evaluateMarket(params: {
 
         // 1) Emit EXIT signal first when an open position opposes the new 1H SuperTrend direction.
         if (runningPos && dir === -runningPos.direction) {
-          const pnlPct = signedReturnPct(runningPos.entryPrice, bar1h.close, runningPos.direction);
-          const pnlText = `${pnlPct >= 0 ? '+' : ''}${pnlPct}%`;
-          signals.push({
-            symbol,
-            ts: fire1hTs,
-            kind: runningPos.direction === 1 ? 'EXIT_LONG' : 'EXIT_SHORT',
-            direction: runningPos.direction === 1 ? -1 : 1,
-            session: sess1h,
-            price: round(bar1h.close),
-            reason: `1H SuperTrend(10,3) 翻${dir === 1 ? '多' : '空'}，平${runningPos.direction === 1 ? '多' : '空'}离场（${round(runningPos.entryPrice)} → ${round(bar1h.close)}，${pnlText}）`,
-            metrics: sigMetrics,
-          });
+          emitExit(runningPos, '1h', bar1h, fire1hTs, sigMetrics);
           runningPos = null;
         }
 
@@ -531,6 +545,18 @@ export function evaluateMarket(params: {
     const st15Flip = m15St.direction[j] !== m15St.direction[j - 1];
     const currRsi15 = m15Rsi[j];
     const currVwap24 = m15Vwap[j];
+
+    // The 1H event at this close has priority. Never exit a position opened on this same bar.
+    if (
+      params.exitOnProfitable15mFlip !== false &&
+      runningPos && runningPos.entryTs < fire15mTs &&
+      st15Flip && m15St.direction[j] === -runningPos.direction &&
+      (bar15.close - runningPos.entryPrice) * runningPos.direction > 0
+    ) {
+      const exitMetrics = buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000);
+      emitExit(runningPos, '15m', bar15, fire15mTs, exitMetrics);
+      runningPos = null;
+    }
 
     // Optimized 15m entry: skip OVERNIGHT, drop negative-edge BB/KC squeeze trigger,
     // require 15m SuperTrend flip aligned with 1H SuperTrend + 1H EMA50 + 24h VWAP + RSI.
