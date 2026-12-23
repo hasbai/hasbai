@@ -18,6 +18,7 @@ import {
   readTickerState,
   recordTickerError,
   releaseTickerLease,
+  saveIntradayCatchupDate,
   updateSignalDeliveryStatus,
   upsertBars1d,
   upsertBars5m,
@@ -37,20 +38,26 @@ export function buildIntraday5mWindows(
   now: number,
   prevCount5m: number,
   latestBar5mTs: number | null,
+  catchupDate?: string | null,
 ): Array<{ startDate: string; endDate: string }> {
   const tomorrowUtc = utcDateOffset(now, 1);
   const bootstrapStart = utcDateOffset(now, -14);
   const defaultStart = utcDateOffset(now, -2);
 
-  let startDate: string;
+  let baseStart: string;
   if (prevCount5m < 500 || latestBar5mTs === null) {
-    startDate =
+    baseStart =
       latestBar5mTs !== null && utcDateOffset(latestBar5mTs, -1) < bootstrapStart
         ? utcDateOffset(latestBar5mTs, -1)
         : bootstrapStart;
   } else {
     const resumeStart = utcDateOffset(latestBar5mTs, -1);
-    startDate = resumeStart < defaultStart ? resumeStart : defaultStart;
+    baseStart = resumeStart < defaultStart ? resumeStart : defaultStart;
+  }
+
+  let startDate = baseStart;
+  if (catchupDate && /^\d{4}-\d{2}-\d{2}$/.test(catchupDate) && catchupDate > baseStart) {
+    startDate = catchupDate < defaultStart ? catchupDate : defaultStart;
   }
 
   const startMs = Date.parse(`${startDate}T00:00:00Z`);
@@ -192,16 +199,33 @@ async function tickTicker(
 
   try {
     const stateRow = await readTickerState(db, symbol);
+    const prevMetrics = parseJson<TickerMetricsSnapshot | null>(stateRow?.metrics_json ?? null, null);
+    let previousMetricsJson = stateRow?.metrics_json ?? null;
     const [stats5m, stats1d] = await Promise.all([
       getBars5mStats(db, symbol),
       getBars1dStats(db, symbol),
     ]);
 
-    const windows = buildIntraday5mWindows(now, stats5m.count, stats5m.latestTs);
+    const windows = buildIntraday5mWindows(
+      now,
+      stats5m.count,
+      stats5m.latestTs,
+      prevMetrics?.intradayCatchupDate ?? null,
+    );
     for (const w of windows) {
       const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, w.startDate, w.endDate);
       await upsertBars5m(db, symbol, incoming5m);
       bars5mFetched += incoming5m.length;
+      if (w.endDate < tomorrowUtc) {
+        previousMetricsJson = await saveIntradayCatchupDate(
+          db,
+          symbol,
+          leaseOwner,
+          w.endDate,
+          previousMetricsJson,
+          now,
+        );
+      }
     }
 
     // If an extreme outage exceeded the per-tick catch-up cap, wait for the next tick to finish filling gaps before advancing state.
@@ -216,6 +240,11 @@ async function tickTicker(
         outcomesUpdated: 0,
         bootstrapped: false,
       };
+    }
+
+    if (prevMetrics?.intradayCatchupDate) {
+      const { intradayCatchupDate: _cleared, ...rest } = prevMetrics;
+      previousMetricsJson = JSON.stringify(rest);
     }
 
     let lastDailyFetchDate = stateRow?.last_daily_fetch_date ?? null;
@@ -240,7 +269,6 @@ async function tickTicker(
       });
     }
 
-    const prevMetrics = parseJson<TickerMetricsSnapshot | null>(stateRow?.metrics_json ?? null, null);
     let cursorState: TickerEvalState = stateRow
       ? {
           last5mTs: stateRow.last_5m_ts,
@@ -256,7 +284,6 @@ async function tickTicker(
     const bootstrapped = cursorState.last5mTs === 0;
     const dailySinceDate = utcDateOffset(bootstrapped ? now : Math.min(cursorState.last5mTs, now), -120);
     const bars1d = await loadRecentBars1d(db, symbol, dailySinceDate);
-    let previousMetricsJson = stateRow?.metrics_json ?? null;
     let totalSignalsEmitted = 0;
     let latestChunkBars5m: Bar[] = [];
     let leaseLost = false;

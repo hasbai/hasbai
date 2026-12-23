@@ -75,6 +75,7 @@ export type TickerMetricsSnapshot = {
   spreadBps: number | null;
   st1h?: SuperTrendSeed;
   st15m?: SuperTrendSeed;
+  intradayCatchupDate?: string;
 };
 
 export type SignalMetrics = {

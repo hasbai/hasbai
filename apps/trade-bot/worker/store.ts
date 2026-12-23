@@ -236,6 +236,25 @@ export async function releaseTickerLease(db: D1Database, symbol: string, owner: 
     .run();
 }
 
+export async function saveIntradayCatchupDate(
+  db: D1Database,
+  symbol: string,
+  leaseOwner: string,
+  catchupDate: string,
+  prevMetricsJson: string | null,
+  now: number,
+): Promise<string> {
+  const prev = parseJson<Record<string, unknown>>(prevMetricsJson, {});
+  const nextJson = JSON.stringify({ ...prev, intradayCatchupDate: catchupDate });
+  await db
+    .prepare(
+      'UPDATE ticker_state SET metrics_json = ?, last_poll_at = ?, last_error = NULL WHERE symbol = ? AND lease_owner = ?',
+    )
+    .bind(nextJson, now, symbol, leaseOwner)
+    .run();
+  return nextJson;
+}
+
 export async function loadRecentBars1d(
   db: D1Database,
   symbol: string,
