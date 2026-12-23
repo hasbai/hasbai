@@ -98,6 +98,10 @@
       );
       if (seq !== requestSeq || controller.signal.aborted) return;
       if (!res.ok) {
+        if (chart && (chart.symbol !== nextSymbol || chart.tf !== nextTf)) {
+          chart = null;
+          focusedSignal = null;
+        }
         loadError = t("行情数据暂时不可用");
         return;
       }
@@ -107,6 +111,10 @@
       focusedSignal = null;
     } catch {
       if (seq === requestSeq && !controller.signal.aborted) {
+        if (chart && (chart.symbol !== nextSymbol || chart.tf !== nextTf)) {
+          chart = null;
+          focusedSignal = null;
+        }
         loadError = t("行情数据暂时不可用");
       }
     } finally {
