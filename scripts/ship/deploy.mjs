@@ -25,8 +25,19 @@ export function matchTriggerPath(filePath, pattern) {
 /** Determine which Workers Builds are triggered by changedFiles. */
 export function selectTriggeredWorkers(changedFiles, triggersByWorker) {
   const triggered = [];
+  const manualNotes = [];
   for (const entry of WORKERS) {
     const triggers = triggersByWorker[entry.worker] ?? [];
+    if (triggers.length === 0) {
+      const appPrefix = `apps/${entry.project}/`;
+      if (changedFiles.some(file => file.startsWith(appPrefix))) {
+        const filterName = entry.project === 'ai' ? 'ai-service' : entry.project;
+        manualNotes.push(
+          `${entry.worker}: no Cloudflare Git trigger configured; deploy manually with pnpm --filter ${filterName} exec wrangler deploy`,
+        );
+      }
+      continue;
+    }
     const matches = triggers.some(t => {
       const branches = t.branch_includes ?? [];
       const branchOk = branches.length === 0 || branches.includes('main') || branches.includes('*');
@@ -41,7 +52,7 @@ export function selectTriggeredWorkers(changedFiles, triggersByWorker) {
     });
     if (matches) triggered.push(entry);
   }
-  return { triggered, manualNotes: [] };
+  return { triggered, manualNotes };
 }
 
 async function fetchCfJson(path, token, fetchImpl) {
@@ -94,6 +105,14 @@ export async function verifyDeployments({
 
   const { triggered, manualNotes } = selectTriggeredWorkers(changedFiles, triggersByWorker);
   if (!triggered.length) {
+    if (manualNotes.length) {
+      return {
+        status: 'unverified',
+        reason: 'Changed worker(s) lack Cloudflare Git auto-build triggers; manual deploy required.',
+        workers: [],
+        manualNotes,
+      };
+    }
     return { status: 'skipped', reason: 'No Cloudflare Git auto-builds triggered.', workers: [], manualNotes };
   }
 
