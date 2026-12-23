@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createLevelBook } from './structure-exits.ts';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -117,6 +118,7 @@ function summarizeTrades(trades) {
       avgReturnPct: null,
       avgWinPct: null,
       avgLossPct: null,
+      payoffRatio: null,
       profitFactor: null,
       totalReturnPct: 0,
       maxDrawdownPct: 0,
@@ -156,6 +158,7 @@ function summarizeTrades(trades) {
     avgReturnPct: r2(mean(trades.map((t) => t.retPct))),
     avgWinPct: wins.length > 0 ? r2(mean(wins.map((t) => t.retPct))) : null,
     avgLossPct: losses.length > 0 ? r2(mean(losses.map((t) => t.retPct))) : null,
+    payoffRatio: wins.length && grossLoss > 0 ? r2((grossWin / wins.length) / (grossLoss / losses.length)) : null,
     profitFactor: grossLoss > 0 ? r2(grossWin / grossLoss) : grossWin > 0 ? 999 : null,
     totalReturnPct: r2((equity - 1) * 100),
     maxDrawdownPct: r2(maxDd),
@@ -205,6 +208,7 @@ function passesEntryFilter(sig, filter) {
 function runStrategy(name, ctx, opts) {
   const { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, signalsByBarTs, slippageBps, startTs, endTs } = ctx;
   const trades = [];
+  const levels = opts.structure ? createLevelBook(bars15m, m15Atr) : null;
   let pos = null;
   let pendingExit = null; // { reason }
   let pendingEntry = null; // { direction, risk, tpMult, signalTs }
@@ -239,6 +243,7 @@ function runStrategy(name, ctx, opts) {
       retPct,
       holdHours: (exitTs - pos.entryTs) / HOUR_MS,
       exitReason: reason,
+      ...(levels && { stop: pos.plan?.stop ?? null, target: pos.plan?.[opts.structure] ?? null }),
     });
     pos = null;
   };
@@ -278,7 +283,9 @@ function runStrategy(name, ctx, opts) {
             || sig.kind === 'ENTRY_LONG'
             || sig.kind === 'ENTRY_SHORT'
           ) {
-            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts };
+            // Levels use the signal close, never the next open (which may gap).
+            const plan = levels?.plan(sig.direction, bars15m[m15Idx].close);
+            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts, plan };
             break;
           }
         }
@@ -355,7 +362,10 @@ function runStrategy(name, ctx, opts) {
   };
 
   for (const bar of bars5m) {
-    if (bar.ts < startTs) continue;
+    if (bar.ts < startTs) {
+      levels?.advance(bar.ts, bar.close);
+      continue;
+    }
     if (bar.ts > endTs) break;
     // A missing final 5m slot can leave completed indicators between two available bars.
     advanceIndicators(bar.ts - 5 * 60_000);
@@ -365,6 +375,7 @@ function runStrategy(name, ctx, opts) {
     const openSigs = allBarSigs.filter((s) => s.ts < bar.ts);
     const closeSigs = allBarSigs.filter((s) => s.ts >= bar.ts);
     if (openSigs.length > 0) {
+      levels?.advance(openSigs[0].ts, bars15m[m15Idx].close);
       queueSignalExits(openSigs);
       queueSignalEntries(openSigs, bar.open);
     }
@@ -383,6 +394,7 @@ function runStrategy(name, ctx, opts) {
         direction: pendingEntry.direction,
         entryTs: bar.ts,
         entryPrice,
+        plan: pendingEntry.plan,
         risk,
         stopPrice:
           risk > 0
@@ -439,6 +451,7 @@ function runStrategy(name, ctx, opts) {
 
     // Indicators closing with this bar are only tradable at the following open.
     const { m15ClosedNow, h1ClosedNow } = advanceIndicators(bar.ts);
+    levels?.advance(bar.ts, bar.close);
     if (pos && !closedIntraday) {
       if (opts.mode === 'hybrid') {
         const oppExhaustion = closeSigs.some((s) =>
@@ -480,6 +493,11 @@ function runStrategy(name, ctx, opts) {
         }
       } else {
         queueSignalExits(closeSigs);
+        // The bot can only alert after a close. These are not resting orders at the level.
+        if (!pendingExit && pos.plan) {
+          const reason = levels.onClose(opts.structure, pos, bar.close);
+          if (reason) pendingExit = { reason };
+        }
       }
     }
 
@@ -737,10 +755,17 @@ try {
     const ctx = { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, slippageBps, startTs, endTs };
     const signalsByBarTs = indexSignals(signals);
     const results = strategies.map(([name, opts]) => runStrategy(name, { ...ctx, signalsByBarTs }, opts));
-    const prior = runStrategy('0_BASELINE_1H_EXIT', {
-      ...ctx, signalsByBarTs: indexSignals(baselineSignals),
-    }, { mode: 'prod_unified' });
+    const priorCtx = { ...ctx, signalsByBarTs: indexSignals(baselineSignals) };
+    const prior = runStrategy('0_BASELINE_1H_EXIT', priorCtx, { mode: 'prod_unified' });
     results.splice(1, 0, prior);
+    for (const [name, structure] of [
+      ['D1_pivot_stop', 'hold'],
+      ['D2_pivot_nearest', 'nearest'],
+      ['D3_pivot_min_2R', 'target'],
+      ['D4_pivot_trail', 'trail'],
+    ]) {
+      results.push(runStrategy(name, priorCtx, { mode: 'prod_unified', structure }));
+    }
     results.push({ ...runBuyAndHold(bars5m, startTs, endTs), rawTrades: [] });
     return results;
   }
@@ -763,7 +788,7 @@ try {
     };
   }
 
-  const strip = ({ rawTrades, ...rest }) => rest;
+  const strip = ({ rawTrades, ...rest }) => args.includes('--include-trades') ? { ...rest, rawTrades } : rest;
   const report = {
     symbol,
     source: dataset.source ?? 'file',
@@ -813,6 +838,9 @@ try {
       { key: 'trades', label: 'TRD' },
       { key: 'winRatePct', label: 'WR%' },
       { key: 'avgReturnPct', label: 'AVG%' },
+      { key: 'avgWinPct', label: 'AVG_WIN%' },
+      { key: 'avgLossPct', label: 'AVG_LOSS%' },
+      { key: 'payoffRatio', label: 'PAYOFF' },
       { key: 'profitFactor', label: 'PF' },
       { key: 'totalReturnPct', label: 'TOT%' },
       { key: 'longTotPct', label: 'LONG%' },
