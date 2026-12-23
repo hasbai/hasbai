@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
+  globalSetup: process.env.LOCAL_VISUAL_CAPTURE_DIR ? undefined : "../../scripts/restore-visual.mjs",
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -11,7 +12,7 @@ export default defineConfig({
   updateSnapshots: "none",
   snapshotPathTemplate: process.env.LOCAL_VISUAL_CAPTURE_DIR
     ? `${process.env.LOCAL_VISUAL_CAPTURE_DIR}/{projectName}/{testFilePath}/{arg}{ext}`
-    : `{testDir}/__screenshots__/${process.platform === "linux" ? "linux-ci" : `{platform}${process.env.GITHUB_ACTIONS ? "-ci" : ""}`}-{projectName}/{testFilePath}/{arg}{ext}`,
+    : "{testDir}/__screenshots__/linux-ci-{projectName}/{testFilePath}/{arg}{ext}",
   reporter: [
     ["list"],
     ["html", { open: "never" }],
