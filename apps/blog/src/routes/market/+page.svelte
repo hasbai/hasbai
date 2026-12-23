@@ -39,17 +39,18 @@
   let signalCategory = $state<SignalCategory>("all");
   let focusedSignal = $state<MarketSignal | null>(null);
 
+  let requestSeq = 0;
+  let activeController: AbortController | null = null;
+  let syncedData: typeof data | null = null;
+
   $effect(() => {
-    if (overview === null && data.overview) {
+    if (data !== syncedData) {
+      syncedData = data;
       overview = data.overview;
-      const first = data.overview.watchlist?.[0];
-      if (first) selectedSymbol = first;
-    }
-    if (chart === null && data.chart) {
       chart = data.chart;
-    }
-    if (loadError === null && data.error) {
       loadError = data.error;
+      const first = data.overview?.watchlist?.[0];
+      if (first) selectedSymbol = first;
     }
   });
 
@@ -84,45 +85,72 @@
 
   async function fetchChart(nextSymbol: string, nextTf: Timeframe) {
     const spec = timeframes.find((item) => item.id === nextTf) ?? timeframes[1];
+    const seq = ++requestSeq;
+    activeController?.abort();
+    const controller = new AbortController();
+    activeController = controller;
     loading = true;
     loadError = null;
     try {
       const res = await fetch(
         `/api/market/chart?symbol=${encodeURIComponent(nextSymbol)}&tf=${nextTf}&days=${spec.days}`,
+        { signal: controller.signal },
       );
+      if (seq !== requestSeq || controller.signal.aborted) return;
       if (!res.ok) {
         loadError = t("行情数据暂时不可用");
         return;
       }
-      chart = (await res.json()) as MarketChartResponse;
+      const nextChart = (await res.json()) as MarketChartResponse;
+      if (seq !== requestSeq || controller.signal.aborted) return;
+      chart = nextChart;
       focusedSignal = null;
     } catch {
-      loadError = t("行情数据暂时不可用");
+      if (seq === requestSeq && !controller.signal.aborted) {
+        loadError = t("行情数据暂时不可用");
+      }
     } finally {
-      loading = false;
+      if (seq === requestSeq) {
+        loading = false;
+      }
     }
   }
 
   async function refreshAll() {
+    const seq = ++requestSeq;
+    activeController?.abort();
+    const controller = new AbortController();
+    activeController = controller;
     loading = true;
     loadError = null;
     try {
       const [ovRes, chRes] = await Promise.all([
-        fetch("/api/market/overview"),
+        fetch("/api/market/overview", { signal: controller.signal }),
         fetch(
           `/api/market/chart?symbol=${encodeURIComponent(selectedSymbol)}&tf=${tf}&days=${timeframes.find((x) => x.id === tf)?.days ?? 7}`,
+          { signal: controller.signal },
         ),
       ]);
+      if (seq !== requestSeq || controller.signal.aborted) return;
       if (!ovRes.ok || !chRes.ok) {
         loadError = t("行情数据暂时不可用");
         return;
       }
-      overview = (await ovRes.json()) as MarketOverviewResponse;
-      chart = (await chRes.json()) as MarketChartResponse;
+      const [nextOv, nextCh] = (await Promise.all([ovRes.json(), chRes.json()])) as [
+        MarketOverviewResponse,
+        MarketChartResponse,
+      ];
+      if (seq !== requestSeq || controller.signal.aborted) return;
+      overview = nextOv;
+      chart = nextCh;
     } catch {
-      loadError = t("行情数据暂时不可用");
+      if (seq === requestSeq && !controller.signal.aborted) {
+        loadError = t("行情数据暂时不可用");
+      }
     } finally {
-      loading = false;
+      if (seq === requestSeq) {
+        loading = false;
+      }
     }
   }
 

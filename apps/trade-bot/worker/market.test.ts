@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeDays, normalizeSymbol, normalizeTimeframe, snapSignalToCandleTime } from './market';
+import {
+  alignCausal15mOverlay,
+  normalizeDays,
+  normalizeSymbol,
+  normalizeTimeframe,
+  snapSignalToCandleTime,
+} from './market';
 
 describe('market query normalization', () => {
   it('validates symbols and falls back safely', () => {
@@ -39,5 +45,23 @@ describe('snapSignalToCandleTime', () => {
     expect(snapSignalToCandleTime(Date.parse('2026-12-20T22:00:00Z'), candles, '1d')).toBe('2026-12-18');
     // 2026-12-21 15:00Z is 10:00 ET on 2026-12-21
     expect(snapSignalToCandleTime(Date.parse('2026-12-21T15:00:00Z'), candles, '1d')).toBe('2026-12-21');
+  });
+});
+
+describe('alignCausal15mOverlay', () => {
+  it('exposes each 15m SuperTrend value only once its final 5m bar closes', () => {
+    const t0 = Date.parse('2026-12-21T15:00:00Z');
+    const raw5m = [0, 5, 10, 15, 20, 25].map((m) => ({ ts: t0 + m * 60_000 }));
+    const m15Bars = [{ ts: t0 }, { ts: t0 + 15 * 60_000 }];
+    const m15St = { line: [510, 515], direction: [1, -1] as Array<1 | -1> };
+
+    const aligned = alignCausal15mOverlay(raw5m, m15Bars, m15St);
+    // 10:00 and 10:05 have no completed 15m bar yet; 10:10..10:20 hold the 10:00 bucket; 10:25 switches to 10:15.
+    expect(aligned).toEqual([
+      { time: Math.floor((t0 + 10 * 60_000) / 1000), value: 510, dir: 1 },
+      { time: Math.floor((t0 + 15 * 60_000) / 1000), value: 510, dir: 1 },
+      { time: Math.floor((t0 + 20 * 60_000) / 1000), value: 510, dir: 1 },
+      { time: Math.floor((t0 + 25 * 60_000) / 1000), value: 515, dir: -1 },
+    ]);
   });
 });

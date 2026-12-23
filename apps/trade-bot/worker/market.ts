@@ -115,6 +115,28 @@ export function normalizeDays(tf: Timeframe, raw: string | null | undefined): nu
   return Math.min(spec.max, Math.max(spec.min, Math.round(parsed)));
 }
 
+export function alignCausal15mOverlay(
+  raw5m: Array<{ ts: number }>,
+  m15Bars: Array<{ ts: number }>,
+  m15St: { line: number[]; direction: Array<1 | -1> },
+): Array<{ time: number; value: number; dir: 1 | -1 }> {
+  let m15Idx = -1;
+  return raw5m
+    .map((b) => {
+      // Only expose a 15m SuperTrend value once its final 5m bar (bar15.ts + 10m) has closed.
+      while (m15Idx + 1 < m15Bars.length && m15Bars[m15Idx + 1].ts + 10 * 60_000 <= b.ts) {
+        m15Idx++;
+      }
+      if (m15Idx < 0) return null;
+      return {
+        time: Math.floor(b.ts / 1000),
+        value: round(m15St.line[m15Idx], 2),
+        dir: m15St.direction[m15Idx],
+      };
+    })
+    .filter((x): x is { time: number; value: number; dir: 1 | -1 } => x !== null);
+}
+
 export function snapSignalToCandleTime(
   signalTsMs: number,
   candles: Array<{ time: number | string }>,
@@ -435,24 +457,11 @@ export async function getMarketChart(
       value: round(vwap[i], 2),
     }));
   } else {
-    // 5m view overlays step-aligned 15m SuperTrend(10, 2.5) and 24h rolling VWAP (288 bars).
-    const m15Bars = resampleBars(raw5m, 15).bars;
+    // 5m view overlays causally aligned 15m SuperTrend(10, 2.5) and 24h rolling VWAP (288 bars).
+    const m15Bars = resampleBars(raw5m, 15).completedBars;
     const m15St = superTrend(m15Bars, 10, 2.5);
     const vwap = rollingVwap(raw5m, 288);
-    let m15Idx = -1;
-    stPointsFull = raw5m
-      .map((b) => {
-        while (m15Idx + 1 < m15Bars.length && m15Bars[m15Idx + 1].ts <= b.ts) {
-          m15Idx++;
-        }
-        if (m15Idx < 0) return null;
-        return {
-          time: Math.floor(b.ts / 1000),
-          value: round(m15St.line[m15Idx], 2),
-          dir: m15St.direction[m15Idx],
-        };
-      })
-      .filter((x): x is { time: number; value: number; dir: 1 | -1 } => x !== null);
+    stPointsFull = alignCausal15mOverlay(raw5m, m15Bars, m15St);
     vwapPointsFull = raw5m.map((b, i) => ({
       time: Math.floor(b.ts / 1000),
       value: round(vwap[i], 2),

@@ -148,6 +148,13 @@ test('evaluateCodexReview and extractReviewFindings handle state comments, recei
     },
     {
       isResolved: false,
+      isOutdated: true,
+      path: 'old-codex.ts',
+      line: 15,
+      comments: { nodes: [{ databaseId: 3, author: { login: 'chatgpt-codex-connector[bot]' }, commit: { oid: SHA_A }, originalCommit: { oid: SHA_B }, body: 'Old commit unresolved Codex finding' }] },
+    },
+    {
+      isResolved: false,
       isOutdated: false,
       path: 'apps/blog/src/a.ts',
       line: 42,
@@ -162,9 +169,25 @@ test('evaluateCodexReview and extractReviewFindings handle state comments, recei
     },
   ];
   const findings = extractReviewFindings({ headSha: SHA_A, threads });
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0].severity, 'P1');
-  assert.equal(findings[0].summary, 'Fix overflow');
+  assert.equal(findings.length, 2);
+  assert.equal(findings[0].id, 3);
+  assert.equal(findings[1].severity, 'P1');
+  assert.equal(findings[1].summary, 'Fix overflow');
+});
+
+test('detectChangedApps expands root catalog and lockfile edits to all apps', () => {
+  assert.deepEqual(
+    detectChangedApps(['pnpm-workspace.yaml', 'pnpm-lock.yaml']),
+    ['financial', 'blog', 'zboard', 'tavern', 'images', 'ai', 'wechat', 'trade-bot'],
+  );
+  const plan = buildCheckPlan({
+    changedFiles: ['pnpm-workspace.yaml'],
+    scopeProjects: [],
+    changedApps: detectChangedApps(['pnpm-workspace.yaml']),
+  }).map(s => s.name);
+  assert.ok(plan.includes('check:dependencies'));
+  assert.ok(plan.includes('blog:build'));
+  assert.ok(plan.includes('trade-bot:test:runtime'));
 });
 
 test('matchTriggerPath and selectTriggeredWorkers match Hasbai Cloudflare Builds triggers', () => {

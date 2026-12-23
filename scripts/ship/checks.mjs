@@ -42,8 +42,14 @@ export function parseScope(scopeStr) {
   return [...scopeSet].map(app => `ci:${app}`);
 }
 
-/** Detect changed app directories, expanding workspace package changes to their consumers. */
+const isRootCatalogOrLockChange = f =>
+  ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml'].includes(f);
+
+/** Detect changed app directories, expanding workspace package and root catalog changes to consumers. */
 export function detectChangedApps(changedFiles, rootDir = null) {
+  if (changedFiles.some(isRootCatalogOrLockChange)) {
+    return [...ALL_APPS];
+  }
   const apps = new Set();
   const changedPkgs = new Set();
   for (const file of changedFiles) {

@@ -403,7 +403,6 @@ export function extractReviewFindings({ headSha, threads = null, restComments = 
       const author = first.author?.login ?? null;
       const originalCommit = first.originalCommit?.oid ?? first.commit?.oid ?? null;
       const commit = first.commit?.oid ?? originalCommit;
-      if (headSha && CODEX_LOGINS.has(author) && originalCommit && originalCommit !== headSha) continue;
       const { severity, summary } = parseSeverityAndSummary(first.body);
       findings.push({
         id: first.databaseId ?? first.id ?? null,
@@ -423,7 +422,6 @@ export function extractReviewFindings({ headSha, threads = null, restComments = 
       if (c.in_reply_to_id) continue;
       const author = c.user?.login ?? null;
       const originalCommit = c.original_commit_id ?? c.commit_id ?? null;
-      if (headSha && CODEX_LOGINS.has(author) && originalCommit && originalCommit !== headSha) continue;
       const { severity, summary } = parseSeverityAndSummary(c.body);
       findings.push({
         id: c.id ?? null,
