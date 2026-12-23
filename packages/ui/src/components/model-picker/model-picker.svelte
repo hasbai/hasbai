@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
-  import { SparklesIcon } from "@lucide/svelte";
+  import { LayersIcon } from "@lucide/svelte";
   import * as Command from "@hasbai/ui/command";
   import { cn } from "@hasbai/ui/utils";
   import { DEFAULT_PROVIDER, formatContext, groupModels, providerOf, type PickerModel } from "./group";
@@ -30,7 +30,6 @@
   const groups = $derived(groupModels(models, query));
   const providerCount = $derived(new Set(models.map(providerOf).filter((provider) => provider !== DEFAULT_PROVIDER)).size);
   const keyOf = (model: PickerModel) => `${providerOf(model)} ${model.name} ${model.id}`;
-  const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
 
   // bits-ui reads the bound highlight only when the list mounts, so set it before the DOM update.
   $effect.pre(() => {
@@ -74,17 +73,16 @@
     {#if !groups.length}<div class="text-muted-foreground py-6 text-center text-sm">没有匹配的模型</div>{/if}
     {#each groups as group (group.key)}
       <Command.Group class="overflow-visible p-0 pb-1">
-        <CommandPrimitive.GroupHeading class="bg-card/95 sticky top-0 z-10 flex items-center gap-2 px-2.5 py-2 backdrop-blur-sm">
+        <CommandPrimitive.GroupHeading class="bg-card sticky top-0 z-10 flex items-center gap-2 px-3 py-2">
           <span
-            class="grid size-5 shrink-0 place-items-center rounded-md bg-[hsl(var(--h)_70%_50%/.16)] text-[10px] font-semibold uppercase text-[hsl(var(--h)_60%_35%)] dark:text-[hsl(var(--h)_75%_72%)]"
-            style:--h={hue(group.provider)}
+            class="grid size-5 shrink-0 place-items-center rounded-sm bg-secondary text-xs font-semibold text-secondary-foreground"
             aria-hidden="true"
           >
-            {#if group.provider === DEFAULT_PROVIDER}<SparklesIcon class="size-3" />{:else}{group.provider.slice(0, 1)}{/if}
+            {#if group.provider === DEFAULT_PROVIDER}<LayersIcon class="size-3" />{:else}{group.provider.slice(0, 1)}{/if}
           </span>
           <span class="text-foreground text-xs font-semibold">{group.provider}</span>
           {#if group.vendor}<span class="text-muted-foreground text-xs">/ {group.vendor}</span>{/if}
-          <span class="text-muted-foreground ml-auto text-[11px] tabular-nums">{group.models.length}</span>
+          <span class="text-muted-foreground ml-auto text-xs tabular-nums">{group.models.length}</span>
         </CommandPrimitive.GroupHeading>
         {#each group.models as model (model.id)}
           {@const active = model.id === value}
@@ -99,7 +97,7 @@
             <span class="min-w-0 flex-1 truncate">{model.short}</span>
             {#if model.available === false}<span class="text-muted-foreground shrink-0 text-xs">不可用</span>{/if}
             {#if formatContext(model.contextTokens)}
-              <span class="text-muted-foreground bg-muted shrink-0 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums">{formatContext(model.contextTokens)}</span>
+              <span class="text-muted-foreground shrink-0 text-xs tabular-nums">{formatContext(model.contextTokens)}</span>
             {/if}
           </Command.Item>
         {/each}

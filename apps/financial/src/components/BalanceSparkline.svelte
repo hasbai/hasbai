@@ -35,20 +35,27 @@
   );
 </script>
 
-{#if supplied || (query.data && !query.error)}
+{#if values.length > 1 && (supplied || !query.error)}
   <svg
     viewBox="0 0 300 100"
     preserveAspectRatio="none"
-    class="h-24 w-full text-cash-in"
+    class="h-24 w-full text-asset"
     aria-hidden="true"
-    ><polygon
+  >
+    <defs>
+      <linearGradient id="balance-fill" x2="0" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".16" />
+        <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+    <polygon
       points={`0,100 ${points} 300,100`}
-      fill="currentColor"
-      opacity="0.08"
+      fill="url(#balance-fill)"
     /><polyline
       {points}
       fill="none"
       stroke="currentColor"
+      stroke-linejoin="round"
       stroke-width="2"
       vector-effect="non-scaling-stroke"
     /></svg

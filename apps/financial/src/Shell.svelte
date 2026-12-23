@@ -100,12 +100,12 @@
       class="mb-8 flex min-h-12 items-center gap-3 px-3 text-lg font-semibold"
       ><Wallet class="size-6 text-primary" aria-hidden="true" />北极账本</a
     >
-    <nav aria-label="主要导航" class="space-y-2">
+    <nav aria-label="主要导航" class="section-nav vertical space-y-1">
       {#each nav as item}
         <Button
           href={item.path}
-          variant={activeNav(item.path) ? "default" : "ghost"}
-          class="w-full justify-start"
+          variant={activeNav(item.path) ? "secondary" : "ghost"}
+          class="w-full justify-start gap-3 text-muted-foreground aria-[current=page]:text-primary"
           aria-current={activeNav(item.path) ? "page" : undefined}
           ><item.icon aria-hidden="true" />{item.label}</Button
         >
@@ -132,14 +132,14 @@
           align="end"
           collisionPadding={16}
           ><Button
-            class="w-full justify-start"
+            class="w-full justify-start gap-3 text-muted-foreground aria-[current=page]:text-primary"
             variant="ghost"
             onclick={toggleAmounts}
             >{#if hidden}<EyeOff aria-hidden="true" />显示金额{:else}<Eye
                 aria-hidden="true"
               />隐藏金额{/if}</Button
           ><Button
-            class="w-full justify-start"
+            class="w-full justify-start gap-3 text-muted-foreground aria-[current=page]:text-primary"
             variant="ghost"
             onclick={() => {
               themeChosen = true;
@@ -149,7 +149,7 @@
                 aria-hidden="true"
               />深色外观{/if}</Button
           ><Button
-            class="w-full justify-start"
+            class="w-full justify-start gap-3 text-muted-foreground aria-[current=page]:text-primary"
             variant="ghost"
             onclick={() => auth.logout(clearCache)}
             ><LogOut aria-hidden="true" />退出登录</Button
@@ -198,7 +198,7 @@
   <nav
     class:transaction-chrome={editingTransaction}
     aria-label="移动导航"
-    class="mobile-navigation fixed inset-x-0 bottom-0 z-30 flex h-[calc(68px+env(safe-area-inset-bottom))] items-start justify-around border-t bg-card/95 backdrop-blur-md pt-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+    class="section-nav mobile-navigation fixed inset-x-0 bottom-0 z-30 flex h-[calc(68px+env(safe-area-inset-bottom))] items-start justify-around border-t bg-card pt-2 pb-[env(safe-area-inset-bottom)] md:hidden"
   >
     {#each nav as item}<a
         href={item.path}

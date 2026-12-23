@@ -73,7 +73,7 @@
 <div class="shell">
   <aside class="sidebar">
     <div class="brand"><span class="login-mark">Z</span>Zboard</div>
-    <nav class="nav" aria-label="主导航">
+    <nav class="nav section-nav vertical" aria-label="主导航">
       {#each nav.filter((n) => me?.admin || n.id === "subscription") as item}<a
           href={"#" + item.id}
           aria-current={page === item.id ? "page" : undefined}
