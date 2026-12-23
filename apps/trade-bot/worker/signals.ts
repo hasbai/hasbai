@@ -8,8 +8,9 @@ import {
   rollingVwap,
   rsi,
   superTrend,
+  type SuperTrendSeed,
 } from './indicators';
-import { classifySession, type MarketSession } from './session';
+import { classifySession, getEtClock, getEtDate, type MarketSession } from './session';
 import type { Bar, DailyBar, QuoteSnapshot } from './tiingo';
 
 export type SignalKind =
@@ -30,6 +31,8 @@ export type TickerEvalState = {
   last1hTs: number;
   last1hDir: -1 | 0 | 1;
   cooldowns: Record<string, number>;
+  st1h?: SuperTrendSeed;
+  st15m?: SuperTrendSeed;
 };
 
 export type TickerMetricsSnapshot = {
@@ -64,12 +67,14 @@ export type TickerMetricsSnapshot = {
   };
   m5: {
     ret5mPct: number;
-    ret15mPct: number;
+    ret15mPct: number | null;
     atr14: number;
     rvol: number | null;
     volume: number;
   };
   spreadBps: number | null;
+  st1h?: SuperTrendSeed;
+  st15m?: SuperTrendSeed;
 };
 
 export type SignalMetrics = {
@@ -81,7 +86,7 @@ export type SignalMetrics = {
   m15Rsi14: number | null;
   m15Rvol: number | null;
   m5RetPct: number;
-  m15RetPct: number;
+  m15RetPct: number | null;
   m5Rvol: number | null;
   m5Volume: number;
   spreadBps: number | null;
@@ -215,6 +220,22 @@ function findLatestIndexAtOrBefore(items: Array<{ ts: number }>, targetTs: numbe
   return found;
 }
 
+function contiguous15mReturnPct(bars5m: Bar[], idx: number): number | null {
+  if (idx < 2) return null;
+  const curr = bars5m[idx];
+  const prev1 = bars5m[idx - 1];
+  const prev2 = bars5m[idx - 2];
+  if (curr.ts - prev1.ts !== 5 * 60_000 || prev1.ts - prev2.ts !== 5 * 60_000) return null;
+  return prev2.open > 0 ? ((curr.close - prev2.open) / prev2.open) * 100 : null;
+}
+
+function buildDailyContextAsOf(price: number, bars1d: DailyBar[], asOfTs: number): TickerMetricsSnapshot['daily'] {
+  const etDate = getEtDate(asOfTs);
+  const { minutesOfDay } = getEtClock(asOfTs);
+  const causalDaily = bars1d.filter((d) => d.date < etDate || (d.date === etDate && minutesOfDay >= 16 * 60));
+  return buildDailyContext(price, causalDaily);
+}
+
 export function evaluateMarket(params: {
   symbol: string;
   bars5m: Bar[];
@@ -236,11 +257,11 @@ export function evaluateMarket(params: {
     return { signals: [], nextState: prevState, metrics: null };
   }
 
-  const daily = buildDailyContext(latest5m.close, bars1d);
+  const daily = buildDailyContextAsOf(latest5m.close, bars1d, latest5m.ts);
 
   // L2: 1H trend layer (completed bars only)
   const h1Closes = bars1h.map((b) => b.close);
-  const h1St = superTrend(bars1h, 10, 3.0);
+  const h1St = superTrend(bars1h, 10, 3.0, prevState.st1h);
   const h1Ema20 = ema(h1Closes, 20);
   const h1Ema50 = ema(h1Closes, 50);
   const h1Adx = adx(bars1h, 14);
@@ -248,10 +269,17 @@ export function evaluateMarket(params: {
   const i1h = bars1h.length - 1;
   const latest1h = bars1h[i1h];
   const curr1hDir = h1St.direction[i1h];
+  const nextSt1h: SuperTrendSeed = {
+    ts: latest1h.ts,
+    direction: curr1hDir,
+    upper: h1St.upper[i1h],
+    lower: h1St.lower[i1h],
+    close: latest1h.close,
+  };
 
   // L3: 15m squeeze & trend entry layer (completed bars only)
   const m15Closes = bars15m.map((b) => b.close);
-  const m15St = superTrend(bars15m, 10, 2.5);
+  const m15St = superTrend(bars15m, 10, 2.5, prevState.st15m);
   const m15Vwap = rollingVwap(bars15m, 96);
   const m15Rsi = rsi(m15Closes, 14);
   const m15Sq = bollingerKeltnerSqueeze(bars15m, 20, 2.0, 1.5);
@@ -259,14 +287,20 @@ export function evaluateMarket(params: {
   const i15m = bars15m.length - 1;
   const latest15m = bars15m[i15m];
   const m15Rvol = m15MedVol[i15m] > 0 ? latest15m.volume / m15MedVol[i15m] : null;
+  const nextSt15m: SuperTrendSeed = {
+    ts: latest15m.ts,
+    direction: m15St.direction[i15m],
+    upper: m15St.upper[i15m],
+    lower: m15St.lower[i15m],
+    close: latest15m.close,
+  };
 
   // L4: 5m flash impulse layer
   const m5Atr = atr(bars5m, 14);
   const m5MedVol = causalSessionMedianVolumes(bars5m);
   const i5m = bars5m.length - 1;
   const ret5mPct = latest5m.open > 0 ? ((latest5m.close - latest5m.open) / latest5m.open) * 100 : 0;
-  const bar3Ago = bars5m[Math.max(0, i5m - 2)];
-  const ret15mPct = bar3Ago.open > 0 ? ((latest5m.close - bar3Ago.open) / bar3Ago.open) * 100 : 0;
+  const ret15mPct = contiguous15mReturnPct(bars5m, i5m);
   const m5Rvol = m5MedVol[i5m] > 0 ? latest5m.volume / m5MedVol[i5m] : null;
   const latest5mAtr = m5Atr[i5m];
 
@@ -301,12 +335,14 @@ export function evaluateMarket(params: {
     },
     m5: {
       ret5mPct: round(ret5mPct, 2),
-      ret15mPct: round(ret15mPct, 2),
+      ret15mPct: ret15mPct !== null ? round(ret15mPct, 2) : null,
       atr14: round(latest5mAtr, 3),
       rvol: m5Rvol !== null ? round(m5Rvol, 2) : null,
       volume: Math.round(latest5m.volume),
     },
     spreadBps,
+    st1h: nextSt1h,
+    st15m: nextSt15m,
   };
 
   const nextCooldowns: Record<string, number> = { ...prevState.cooldowns };
@@ -316,6 +352,8 @@ export function evaluateMarket(params: {
     last1hTs: Math.max(prevState.last1hTs, latest1h.ts),
     last1hDir: curr1hDir,
     cooldowns: nextCooldowns,
+    st1h: nextSt1h,
+    st15m: nextSt15m,
   };
 
   // Bootstrap silently so first run never spams historical alerts.
@@ -342,11 +380,12 @@ export function evaluateMarket(params: {
       m15Idx >= 0 && m15MedVol[m15Idx] > 0 ? round(bars15m[m15Idx].volume / m15MedVol[m15Idx], 2) : null;
 
     const b5 = m5Idx >= 0 ? bars5m[m5Idx] : null;
-    const b5Prev3 = m5Idx >= 0 ? bars5m[Math.max(0, m5Idx - 2)] : null;
     const m5Ret = b5 && b5.open > 0 ? round(((b5.close - b5.open) / b5.open) * 100, 2) : 0;
-    const m15Ret = b5 && b5Prev3 && b5Prev3.open > 0 ? round(((b5.close - b5Prev3.open) / b5Prev3.open) * 100, 2) : 0;
+    const rawM15Ret = m5Idx >= 0 ? contiguous15mReturnPct(bars5m, m5Idx) : null;
+    const m15Ret = rawM15Ret !== null ? round(rawM15Ret, 2) : null;
     const m5RvolVal = b5 && m5MedVol[m5Idx] > 0 ? round(b5.volume / m5MedVol[m5Idx], 2) : null;
     const barSpread = spreadForBar(barCloseTs, spreadWindowMs);
+    const sigDaily = buildDailyContextAsOf(priceForDaily, bars1d, barCloseTs);
 
     return {
       h1SuperTrendDir: h1Dir,
@@ -361,10 +400,10 @@ export function evaluateMarket(params: {
       m5Rvol: m5RvolVal,
       m5Volume: b5 ? Math.round(b5.volume) : 0,
       spreadBps: barSpread !== null ? round(barSpread * 10_000, 1) : null,
-      dailyBias: daily.bias,
-      dailyEma20: daily.ema20,
-      dailyEma50: daily.ema50,
-      dailyNearLevel: detectNearLevel(priceForDaily, daily.prevHigh, daily.prevLow, daily.ema20, daily.ema50),
+      dailyBias: sigDaily.bias,
+      dailyEma20: sigDaily.ema20,
+      dailyEma50: sigDaily.ema50,
+      dailyNearLevel: sigDaily.nearLevel,
     };
   };
 
@@ -498,21 +537,20 @@ export function evaluateMarket(params: {
     const body = Math.abs(bar5.close - bar5.open);
     const minVol5m = sess5 === 'RTH' ? 2000 : 300;
     const ret5 = bar5.open > 0 ? ((bar5.close - bar5.open) / bar5.open) * 100 : 0;
-    const prev3 = bars5m[Math.max(0, m - 2)];
-    const ret15 = prev3.open > 0 ? ((bar5.close - prev3.open) / prev3.open) * 100 : 0;
+    const ret15 = contiguous15mReturnPct(bars5m, m);
     const rvol5 = m5MedVol[m] > 0 ? bar5.volume / m5MedVol[m] : null;
     const atr5 = m5Atr[m];
     const hit5m = Math.abs(ret5) >= 0.4 && body >= 2.2 * atr5;
-    const hit15m = Math.abs(ret15) >= 0.75;
+    const hit15m = ret15 !== null && Math.abs(ret15) >= 0.75;
     const rvolOk = rvol5 !== null && rvol5 >= 2.0;
 
     if ((hit5m || hit15m) && rvolOk && bar5.volume >= minVol5m && spreadOk5m) {
-      const isUp = (hit5m ? ret5 : ret15) > 0;
+      const isUp = (hit5m ? ret5 : ret15!) > 0;
       const kind: SignalKind = isUp ? 'ANOMALY_UP' : 'ANOMALY_DOWN';
       if (canFire(nextCooldowns, 'ANOMALY', bar5.ts, COOLDOWN_MS.ANOMALY)) {
         const triggerText = hit5m
           ? `5m 急${isUp ? '拉' : '跌'} ${ret5 >= 0 ? '+' : ''}${round(ret5, 2)}% (≥2.2×ATR)`
-          : `15m 累计${isUp ? '上涨' : '下跌'} ${ret15 >= 0 ? '+' : ''}${round(ret15, 2)}%`;
+          : `15m 累计${isUp ? '上涨' : '下跌'} ${ret15! >= 0 ? '+' : ''}${round(ret15!, 2)}%`;
         const h1Idx = findLatestIndexAtOrBefore(bars1h, bar5.ts, 55 * 60_000);
         const m15Idx = findLatestIndexAtOrBefore(bars15m, bar5.ts, 10 * 60_000);
         signals.push({

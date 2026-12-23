@@ -367,4 +367,122 @@ describe('evaluateMarket signal engine', () => {
     expect(replayAnomaly).toBeDefined();
     expect(replayAnomaly?.metrics.m5Rvol).toBe(liveAnomaly?.metrics.m5Rvol);
   });
+
+  it('does not fire a 15m anomaly across a weekend gap on a flat reopening bar', () => {
+    // 2026-12-18 (Fri) 20:00 EST = 2026-12-19T01:00:00Z; build 240 bars ending Fri 19:55 EST (2026-12-19T00:55Z)
+    const friEndMs = Date.parse('2026-12-19T00:55:00Z');
+    const friStartMs = friEndMs - 239 * 5 * 60_000;
+    const friBars = buildSeries(new Date(friStartMs).toISOString(), 240, () => 600, () => 2000);
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: friBars,
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    // Sunday 20:00 EST reopening bar = 2026-12-21T01:00:00Z, gapped +1.2% above Friday but flat bar itself
+    const sunReopen: Bar = {
+      ts: Date.parse('2026-12-21T01:00:00Z'),
+      open: 607.2,
+      high: 607.25,
+      low: 607.15,
+      close: 607.2,
+      volume: 10000,
+    };
+    const res = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...friBars, sunReopen],
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: boot.nextState,
+    });
+    expect(res.signals.filter((s) => s.kind === 'ANOMALY_UP')).toHaveLength(0);
+    expect(res.metrics?.m5.ret15mPct).toBeNull();
+  });
+
+  it('builds causal daily context as of each replayed signal timestamp', () => {
+    const dailyThrough17: DailyBar[] = Array.from({ length: 30 }, (_, i) => {
+      const date = new Date(Date.parse('2026-11-18T00:00:00Z') + i * 86_400_000).toISOString().slice(0, 10);
+      return { date, open: 100, high: 102, low: 98, close: 100, volume: 10_000_000 };
+    });
+    const dailyWithFuture: DailyBar[] = [
+      ...dailyThrough17,
+      { date: '2026-12-18', open: 150, high: 155, low: 148, close: 152, volume: 10_000_000 },
+      { date: '2026-12-19', open: 155, high: 160, low: 152, close: 158, volume: 10_000_000 },
+      { date: '2026-12-22', open: 160, high: 165, low: 158, close: 162, volume: 10_000_000 },
+    ];
+    const bars5m = buildSeries('2026-12-17T00:00:00Z', 300, (i) => 100 + Math.sin(i / 5) * 0.05, () => 2500);
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m,
+      bars1d: dailyThrough17,
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    const last = bars5m[bars5m.length - 1];
+    // Spike on Dec 18 morning (12:00 UTC = 07:00 EST, before Dec 18 close)
+    const spikeTs = Date.parse('2026-12-18T12:00:00Z');
+    const spikeBar: Bar = { ts: spikeTs, open: 100, high: 102.5, low: 99.9, close: 102.2, volume: 12000 };
+
+    const pastRes = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, spikeBar],
+      bars1d: dailyThrough17,
+      snapshot: null,
+      prevState: boot.nextState,
+    });
+    const futureRes = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, spikeBar],
+      bars1d: dailyWithFuture,
+      snapshot: null,
+      prevState: boot.nextState,
+    });
+    const pastSig = pastRes.signals.find((s) => s.kind === 'ANOMALY_UP');
+    const futureSig = futureRes.signals.find((s) => s.kind === 'ANOMALY_UP');
+    expect(pastSig).toBeDefined();
+    expect(futureSig).toBeDefined();
+    expect(futureSig?.metrics.dailyEma20).toBe(pastSig?.metrics.dailyEma20);
+    expect(futureSig?.metrics.dailyBias).toBe(pastSig?.metrics.dailyBias);
+    expect(futureSig?.metrics.dailyNearLevel).toBe(pastSig?.metrics.dailyNearLevel);
+  });
+
+  it('preserves bearish 1H SuperTrend direction across a sliding window of flat bars', () => {
+    const startMs = Date.parse('2026-12-01T00:00:00Z');
+    const bars: Bar[] = [];
+    // 20h uptrend -> 20h downtrend to 90 -> 20h flat at 90
+    for (let h = 0; h < 60; h++) {
+      const base = h < 20 ? 100 + h * 0.5 : h < 40 ? 110 - (h - 20) * 1.0 : 90;
+      for (let step = 0; step < 12; step++) {
+        bars.push({
+          ts: startMs + (h * 12 + step) * 5 * 60_000,
+          open: base,
+          high: base + 0.1,
+          low: base - 0.1,
+          close: base,
+          volume: 2000,
+        });
+      }
+    }
+    const initial = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: bars.slice(0, 40 * 12),
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    expect(initial.nextState.last1hDir).toBe(-1);
+    expect(initial.nextState.st1h).toBeDefined();
+
+    // Slide window so only flat bars at 90 remain (the decline left the window)
+    const flatWindow = bars.slice(40 * 12);
+    const slid = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: flatWindow,
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: initial.nextState,
+    });
+    expect(slid.nextState.last1hDir).toBe(-1);
+  });
 });

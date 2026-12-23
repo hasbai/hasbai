@@ -50,7 +50,7 @@ export function formatSignalMessage(signal: MarketSignal, displayTz = 'Asia/Shan
     `多周期指标：`,
     `• 1H：SuperTrend ${stText}（防守 ${fmtOpt(m.h1SuperTrendLine)}）｜ ADX ${fmtOpt(m.h1Adx14)} ｜ RSI ${fmtOpt(m.h1Rsi14)}`,
     `• 15m：VWAP24 ${fmtOpt(m.m15Vwap24)} ｜ RSI ${fmtOpt(m.m15Rsi14)} ｜ RVOL ${fmtOpt(m.m15Rvol, 'x')}`,
-    `• 5m：涨跌 ${m.m5RetPct >= 0 ? '+' : ''}${m.m5RetPct}%（15m ${m.m15RetPct >= 0 ? '+' : ''}${m.m15RetPct}%）｜ RVOL ${fmtOpt(m.m5Rvol, 'x')} ｜ 量 ${m.m5Volume}`,
+    `• 5m：涨跌 ${m.m5RetPct >= 0 ? '+' : ''}${m.m5RetPct}%（15m ${m.m15RetPct !== null ? `${m.m15RetPct >= 0 ? '+' : ''}${m.m15RetPct}%` : 'N/A'}）｜ RVOL ${fmtOpt(m.m5Rvol, 'x')} ｜ 量 ${m.m5Volume}`,
     ...(m.spreadBps !== null ? [`• 流动性：点差 ${m.spreadBps} bps`] : []),
     `• 1D：${biasLabel(m.dailyBias)}（EMA20 ${fmtOpt(m.dailyEma20)} / EMA50 ${fmtOpt(m.dailyEma50)}）${m.dailyNearLevel ? ` ｜ 接近${m.dailyNearLevel}` : ''}`,
   ];

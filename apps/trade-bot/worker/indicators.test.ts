@@ -117,4 +117,30 @@ describe('indicators', () => {
     expect(causal[1]).toBe(1500);
     expect(causal[3]).toBe(1000);
   });
+
+  it('preserves bearish SuperTrend direction across a sliced flat window when seeded', () => {
+    const closes = [
+      ...Array.from({ length: 20 }, (_, i) => 100 + i * 0.5),
+      ...Array.from({ length: 20 }, (_, i) => 110 - i * 1.1),
+      ...Array.from({ length: 20 }, () => 89),
+    ];
+    const bars = make5mBars('2026-12-20T00:00:00Z', closes);
+    const full = superTrend(bars, 10, 3.0);
+    const cut = 39;
+    expect(full.direction[cut]).toBe(-1);
+
+    const seed = {
+      ts: bars[cut].ts,
+      direction: full.direction[cut],
+      upper: full.upper[cut],
+      lower: full.lower[cut],
+      close: bars[cut].close,
+    };
+    const sliced = bars.slice(cut);
+    const unseeded = superTrend(sliced, 10, 3.0);
+    expect(unseeded.direction[unseeded.direction.length - 1]).toBe(1);
+
+    const seeded = superTrend(sliced, 10, 3.0, seed);
+    expect(seeded.direction[seeded.direction.length - 1]).toBe(-1);
+  });
 });
