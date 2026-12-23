@@ -527,7 +527,10 @@ test('market page renders TradingView chart, signal markers, filters and dark th
   expect(canvasBox).not.toBeNull();
   expect(canvasBox!.width).toBeGreaterThan(200);
   expect(canvasBox!.height).toBeGreaterThan(200);
-  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page).toHaveScreenshot('market.png', { fullPage: true });
 

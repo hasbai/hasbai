@@ -347,6 +347,7 @@
           timeVisible: tf !== "1d",
           secondsVisible: false,
           rightOffset: 4,
+          fixLeftEdge: true,
         },
         kineticScroll: { touch: false, mouse: false },
       });
@@ -426,6 +427,9 @@
         const rect = entries[0]?.contentRect;
         if (rect && rect.width > 0 && rect.height > 0 && chart) {
           chart.applyOptions({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+          if (!focusedSignal && candles.length > 0) {
+            chart.timeScale().fitContent();
+          }
         }
       });
       resizeObserver.observe(container);

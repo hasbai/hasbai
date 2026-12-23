@@ -1,4 +1,4 @@
-import { ema, resampleBars, rollingVwap, superTrend } from './indicators';
+import { ema, resampleBars, rollingVwap, superTrend, type SuperTrendSeed } from './indicators';
 import { getEtDate, isMarketOpen24x5 } from './session';
 import { round, type SignalKind, type SignalMetrics, type TickerMetricsSnapshot } from './signals';
 import { getEnabledTickers, getLatestBar5mTs, loadRecentBars5m, parseJson } from './store';
@@ -6,7 +6,8 @@ import type { QuoteSnapshot } from './tiingo';
 
 const DAY_MS = 86_400_000;
 const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/;
-const WARMUP_INTRADAY_DAYS = 4;
+// Match engine.ts BOOTSTRAP_LOOKBACK_5M_MS so chart SuperTrend stays aligned with evaluator history while bounding D1 reads.
+const WARMUP_INTRADAY_DAYS = 14;
 
 export type Timeframe = '5m' | '15m' | '1h' | '1d';
 
@@ -113,6 +114,16 @@ export function normalizeDays(tf: Timeframe, raw: string | null | undefined): nu
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) return spec.fallback;
   return Math.min(spec.max, Math.max(spec.min, Math.round(parsed)));
+}
+
+export function computeOverlaySuperTrend(
+  bars: Array<{ ts: number; high: number; low: number; close: number }>,
+  period: number,
+  multiplier: number,
+  seed?: SuperTrendSeed,
+) {
+  const usableSeed = seed && bars.length > 0 && seed.ts <= bars[bars.length - 1].ts ? seed : undefined;
+  return superTrend(bars, period, multiplier, usableSeed);
 }
 
 export function alignCausal15mOverlay(
@@ -428,7 +439,7 @@ export async function getMarketChart(
   let ema50Full: ChartOverlayPoint[] = [];
 
   if (tf === '1h') {
-    const st = superTrend(seriesBars, 10, 3.0);
+    const st = computeOverlaySuperTrend(seriesBars, 10, 3.0, stateMetrics?.st1h);
     const closes = seriesBars.map((b) => b.close);
     const e20 = ema(closes, 20);
     const e50 = seriesBars.length >= 50 ? ema(closes, 50) : null;
@@ -445,7 +456,7 @@ export async function getMarketChart(
           .map((x) => ({ time: x.time, value: round(e50[x.i], 2) }))
       : [];
   } else if (tf === '15m') {
-    const st = superTrend(seriesBars, 10, 2.5);
+    const st = computeOverlaySuperTrend(seriesBars, 10, 2.5, stateMetrics?.st15m);
     const vwap = rollingVwap(seriesBars, 96);
     stPointsFull = seriesBars.map((b, i) => ({
       time: Math.floor(b.ts / 1000),
@@ -459,7 +470,7 @@ export async function getMarketChart(
   } else {
     // 5m view overlays causally aligned 15m SuperTrend(10, 2.5) and 24h rolling VWAP (288 bars).
     const m15Bars = resampleBars(raw5m, 15).completedBars;
-    const m15St = superTrend(m15Bars, 10, 2.5);
+    const m15St = computeOverlaySuperTrend(m15Bars, 10, 2.5, stateMetrics?.st15m);
     const vwap = rollingVwap(raw5m, 288);
     stPointsFull = alignCausal15mOverlay(raw5m, m15Bars, m15St);
     vwapPointsFull = raw5m.map((b, i) => ({

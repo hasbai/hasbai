@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alignCausal15mOverlay,
+  computeOverlaySuperTrend,
   normalizeDays,
   normalizeSymbol,
   normalizeTimeframe,
@@ -63,5 +64,25 @@ describe('alignCausal15mOverlay', () => {
       { time: Math.floor((t0 + 20 * 60_000) / 1000), value: 510, dir: 1 },
       { time: Math.floor((t0 + 25 * 60_000) / 1000), value: 515, dir: -1 },
     ]);
+  });
+});
+
+describe('computeOverlaySuperTrend', () => {
+  it('preserves bearish state when seeded before a flat window', () => {
+    const t0 = Date.parse('2026-12-21T15:00:00Z');
+    const bars = Array.from({ length: 12 }, (_, i) => ({
+      ts: t0 + i * 3_600_000,
+      high: 500.5,
+      low: 499.5,
+      close: 500,
+    }));
+    const seeded = computeOverlaySuperTrend(bars, 10, 3.0, {
+      ts: t0 - 3_600_000,
+      direction: -1,
+      upper: 505,
+      lower: 495,
+      close: 500,
+    });
+    expect(seeded.direction.every((d) => d === -1)).toBe(true);
   });
 });

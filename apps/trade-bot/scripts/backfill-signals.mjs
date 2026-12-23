@@ -223,21 +223,19 @@ try {
       );
     }
 
-    // Merge newer cooldown timestamps without touching last_5m_ts.
+    // Merge newer cooldown timestamps atomically per key without overwriting concurrent live tick updates.
     if (stateRow) {
-      let existingCd = {};
-      try { existingCd = JSON.parse(stateRow.cooldowns_json || '{}'); } catch { existingCd = {}; }
-      const merged = { ...existingCd };
-      let changed = false;
-      for (const [k, v] of Object.entries(cursorState.cooldowns)) {
-        if (typeof v === 'number' && v > (merged[k] ?? 0)) {
-          merged[k] = v;
-          changed = true;
+      const cooldownEntries = Object.entries(cursorState.cooldowns).filter(
+        ([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === 'number' && Number.isFinite(v),
+      );
+      if (cooldownEntries.length > 0) {
+        let expr = "COALESCE(NULLIF(cooldowns_json, ''), '{}')";
+        for (const [k, v] of cooldownEntries) {
+          const path = `$.${k}`;
+          expr = `json_set(${expr}, ${sqlVal(path)}, MAX(COALESCE(CAST(json_extract(${expr}, ${sqlVal(path)}) AS INTEGER), 0), ${sqlVal(Math.round(v))}))`;
         }
-      }
-      if (changed) {
         stmts.push(
-          `UPDATE ticker_state SET cooldowns_json = ${sqlVal(JSON.stringify(merged))} WHERE symbol = ${sqlVal(symbol)};`,
+          `UPDATE ticker_state SET cooldowns_json = ${expr} WHERE symbol = ${sqlVal(symbol)};`,
         );
       }
     }
