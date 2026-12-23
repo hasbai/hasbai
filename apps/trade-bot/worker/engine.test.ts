@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIntraday5mWindows } from './engine';
+import { buildIntraday5mWindows, computeDailyStartDate } from './engine';
 import { utcDateOffset } from './session';
 
 const DAY_MS = 86_400_000;
@@ -45,5 +45,20 @@ describe('buildIntraday5mWindows', () => {
     expect(windows[2].startDate).toBe(windows[1].endDate);
     expect(windows[3].startDate).toBe(windows[2].endDate);
     expect(windows[3].endDate).toBe(utcDateOffset(latestTs, -1 + 80));
+  });
+});
+
+describe('computeDailyStartDate', () => {
+  it('uses a 120-day lookback when daily archive is empty', () => {
+    expect(computeDailyStartDate(NOW, 0, null)).toBe(utcDateOffset(NOW, -120));
+  });
+
+  it('keeps the 120-day lookback during normal daily updates', () => {
+    expect(computeDailyStartDate(NOW, 80, utcDateOffset(NOW, -2))).toBe(utcDateOffset(NOW, -120));
+  });
+
+  it('resumes from 5 days before the last persisted daily bar after >120d outages', () => {
+    const staleDate = utcDateOffset(NOW, -200);
+    expect(computeDailyStartDate(NOW, 80, staleDate)).toBe(utcDateOffset(NOW, -205));
   });
 });

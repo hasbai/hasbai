@@ -124,9 +124,18 @@ export async function getBars5mStats(
   };
 }
 
-export async function countBars1d(db: D1Database, symbol: string): Promise<number> {
-  const row = await db.prepare('SELECT COUNT(*) AS c FROM bars_1d WHERE symbol = ?').bind(symbol).first<{ c: number }>();
-  return row?.c ?? 0;
+export async function getBars1dStats(
+  db: D1Database,
+  symbol: string,
+): Promise<{ count: number; latestDate: string | null }> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS c, MAX(date) AS max_date FROM bars_1d WHERE symbol = ?')
+    .bind(symbol)
+    .first<{ c: number; max_date: string | null }>();
+  return {
+    count: row?.c ?? 0,
+    latestDate: typeof row?.max_date === 'string' ? row.max_date : null,
+  };
 }
 
 export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]): Promise<void> {
