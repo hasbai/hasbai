@@ -1,0 +1,20 @@
+{
+  "e2e/__screenshots__/linux-ci/desktop/images-dark.png": "0a6ae43ebbc6a31951676aba732c4a49c2158a052359f895a814e22977ba8a46",
+  "e2e/__screenshots__/linux-ci/desktop/images-delete.png": "d8318c6c2d25c1ef5c937b15738be726d1cdb08c45c8bf3ace900df4a7acf0a2",
+  "e2e/__screenshots__/linux-ci/desktop/images-detail.png": "47e58ea7097b54bc822150b2e0c699f5b474c4508a871206f219b4f6b171b8c7",
+  "e2e/__screenshots__/linux-ci/desktop/images-empty.png": "e5426447b092145f1311d54eeb6a7075cd37891d98de420e64704b624608cdf8",
+  "e2e/__screenshots__/linux-ci/desktop/images-error.png": "a3128ca92a2c432f99a7fb5e4698f2002935b8a8764c7b8299458d5591a7fd01",
+  "e2e/__screenshots__/linux-ci/desktop/images-generating.png": "4bae3048394c8d7db2c126820dc8db36efefac61d60a776dd718245703bbd95a",
+  "e2e/__screenshots__/linux-ci/desktop/images-library.png": "360de8fc4357ed2b77430d804715fb9849a920945ec28a8dfd5e11ba9efa6cb8",
+  "e2e/__screenshots__/linux-ci/desktop/images-rename.png": "41783611de6d3332f0e9d75a84dbbbcbe48cdac3c4d3fae15b277364b9893e84",
+  "e2e/__screenshots__/linux-ci/desktop/images-search-empty.png": "83ef5f48be7d56d4360745d6b1d95a861b16fe1d485dcbcaab573bf501dd6468",
+  "e2e/__screenshots__/linux-ci/iphone/images-dark.png": "4fdaa72db7d241ab7a180e581800f6011789c5e9ff268ff158bc119a5aa8d92a",
+  "e2e/__screenshots__/linux-ci/iphone/images-delete.png": "c7f0992fe29ed4bece6fe9fe03965d2867566a58290ef2f093482683af36978a",
+  "e2e/__screenshots__/linux-ci/iphone/images-detail.png": "90eaef21f5ac1e49941b736c34f4d0975ab24281846e10560849e18ee0381bff",
+  "e2e/__screenshots__/linux-ci/iphone/images-empty.png": "ac99e3f51e9ef90f0d9a0641306a72046957df26d7b586eb0edd1c57b1f325a1",
+  "e2e/__screenshots__/linux-ci/iphone/images-error.png": "d7b0956e8e5f808a8958fda2350e439c1559fef9644efc586b1be7db9b5a7c74",
+  "e2e/__screenshots__/linux-ci/iphone/images-generating.png": "e209cc645b8cf9e60ef39fb498923a92eb4eec81fcd14be8086e3a65c0ca8e2e",
+  "e2e/__screenshots__/linux-ci/iphone/images-library.png": "57455f085e8fdbcd7689b153704acecc5c9a87c2e7988ea42478f013c2504dcf",
+  "e2e/__screenshots__/linux-ci/iphone/images-rename.png": "d9a7ae573acc5213755631af52e306897eb03bcbc1d8fcc6d8576e8355c50264",
+  "e2e/__screenshots__/linux-ci/iphone/images-search-empty.png": "4540515c6bddc661dd7bad79cb7cf14bc2bc1a311975559c353a02f3fa77b76e"
+}
