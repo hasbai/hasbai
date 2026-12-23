@@ -52,6 +52,7 @@ type UndeliveredSignalRow = {
   price: number;
   reason: string;
   details_json: string;
+  delivery_status: string;
   created_at: number;
 };
 
@@ -59,7 +60,14 @@ export type StoredPendingSignal = {
   id: number;
   signal: MarketSignal;
   createdAt: number;
+  retryAfterMs: number | null;
 };
+
+function parseRetryAfterMs(deliveryStatus: string): number | null {
+  if (!deliveryStatus.startsWith('retry:')) return null;
+  const parsed = Number(deliveryStatus.slice(6));
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 export function parseJson<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -241,9 +249,9 @@ export async function recordTickerError(db: D1Database, symbol: string, now: num
 export async function listPendingSignals(db: D1Database, symbol: string): Promise<StoredPendingSignal[]> {
   const res = await db
     .prepare(
-      `SELECT id, symbol, ts, kind, direction, session, price, reason, details_json, created_at
+      `SELECT id, symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, created_at
       FROM signals
-      WHERE symbol = ? AND delivery_status = 'pending'
+      WHERE symbol = ? AND (delivery_status = 'pending' OR delivery_status LIKE 'retry:%')
       ORDER BY id ASC
       LIMIT 20`,
     )
@@ -253,6 +261,7 @@ export async function listPendingSignals(db: D1Database, symbol: string): Promis
   return res.results.map((row) => ({
     id: row.id,
     createdAt: row.created_at,
+    retryAfterMs: parseRetryAfterMs(row.delivery_status),
     signal: {
       symbol: row.symbol,
       ts: row.ts,
