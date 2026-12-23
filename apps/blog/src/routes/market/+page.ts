@@ -22,7 +22,7 @@ export const load: PageLoad = async ({ fetch }) => {
       };
     }
     const overview = (await overviewRes.json()) as MarketOverviewResponse;
-    const prefs = browser ? readMarketPrefs(window.localStorage) : null;
+    const prefs = browser ? readMarketPrefs() : null;
     const watchlist = overview.watchlist ?? [];
     const symbol =
       prefs?.symbol && watchlist.includes(prefs.symbol)

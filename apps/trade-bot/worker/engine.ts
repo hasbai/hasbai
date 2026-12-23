@@ -94,6 +94,31 @@ export function filterClosedBars5m(bars: Bar[], now: number): Bar[] {
   return bars.filter((b) => b.ts + 5 * 60_000 <= now);
 }
 
+/**
+ * Checks whether a trailing 15m or 1H bucket containing `last5mTs` just closed by wall clock (<10m ago)
+ * without a final 5m bar arriving, so the idle-tick guard lets evaluateMarket finalize it on time.
+ */
+export function hasPendingQuietBucketClosure(
+  last5mTs: number,
+  last15mTs: number,
+  last1hTs: number,
+  now: number,
+): boolean {
+  if (last5mTs <= 0) return false;
+  const checks: Array<[number, number]> = [
+    [15 * 60_000, last15mTs],
+    [60 * 60_000, last1hTs],
+  ];
+  for (const [bucketMs, lastCompletedTs] of checks) {
+    const bucketStart = Math.floor(last5mTs / bucketMs) * bucketMs;
+    const bucketClose = bucketStart + bucketMs;
+    if (bucketStart > lastCompletedTs && now >= bucketClose && now - bucketClose < 10 * 60_000) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function filterBarsForUpsert(
   bars: Bar[],
   latestBar5mTs: number | null,
@@ -345,8 +370,14 @@ async function tickTicker(
       return sent;
     };
 
-    // Short-circuit idle ticks when no new 5m bar arrived and daily bars were not refreshed.
-    if (!bootstrapped && latestKnown5mTs <= cursorState.last5mTs && dailyFetched === 0) {
+    // Short-circuit idle ticks when no new 5m bar arrived, no daily bars refreshed, and no quiet bucket just closed.
+    const pendingQuietClose = hasPendingQuietBucketClosure(
+      cursorState.last5mTs,
+      cursorState.last15mTs,
+      cursorState.last1hTs,
+      now,
+    );
+    if (!bootstrapped && latestKnown5mTs <= cursorState.last5mTs && dailyFetched === 0 && !pendingQuietClose) {
       const signalsSent = await flushPendingAlerts();
       releasePollAt = now;
       return {

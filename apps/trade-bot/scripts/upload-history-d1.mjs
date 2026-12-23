@@ -117,14 +117,17 @@ const candidate5m = (min5mTs !== null ? bars5m.filter((b) => b.ts < min5mTs) : b
 const budget1d = Math.min(missing1d.length, maxRows);
 const upload1d = missing1d.slice(0, budget1d);
 const budget5m = Math.max(0, maxRows - upload1d.length);
-const upload5m = candidate5m.slice(0, budget5m).sort((a, b) => a.ts - b.ts);
+// Keep newest-first order across SQL files so any partial failure never drops newer bars below MIN(ts).
+const upload5m = candidate5m.slice(0, budget5m);
 const remaining5mToUpload = Math.max(0, candidate5m.length - upload5m.length);
 
+const upload5mOldest = upload5m.length > 0 ? upload5m[upload5m.length - 1] : null;
+const upload5mNewest = upload5m.length > 0 ? upload5m[0] : null;
 const newMin5mTs =
-  upload5m.length > 0
+  upload5mOldest !== null
     ? min5mTs !== null
-      ? Math.min(min5mTs, upload5m[0].ts)
-      : upload5m[0].ts
+      ? Math.min(min5mTs, upload5mOldest.ts)
+      : upload5mOldest.ts
     : min5mTs;
 
 const tmpDir = mkdtempSync(join(tmpdir(), 'trade-bot-upload-'));
@@ -170,8 +173,8 @@ try {
         uploaded5m: upload5m.length,
         newMin5mUtc: newMin5mTs !== null ? new Date(newMin5mTs).toISOString() : null,
         upload5mRangeUtc:
-          upload5m.length > 0
-            ? [new Date(upload5m[0].ts).toISOString(), new Date(upload5m[upload5m.length - 1].ts).toISOString()]
+          upload5mOldest && upload5mNewest
+            ? [new Date(upload5mOldest.ts).toISOString(), new Date(upload5mNewest.ts).toISOString()]
             : null,
         remaining1dToUpload: Math.max(0, missing1d.length - upload1d.length),
         remaining5mToUpload,

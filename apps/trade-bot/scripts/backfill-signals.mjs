@@ -130,7 +130,7 @@ try {
       `SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ${sqlVal(symbol)} ORDER BY date ASC`,
     );
     const stateRow = d1Query(
-      `SELECT cooldowns_json FROM ticker_state WHERE symbol = ${sqlVal(symbol)}`,
+      `SELECT last_5m_ts, last_15m_ts, last_1h_ts, cooldowns_json FROM ticker_state WHERE symbol = ${sqlVal(symbol)}`,
     )[0];
 
     if (bars5m.length < 450) {
@@ -229,9 +229,8 @@ try {
       );
     }
 
-    // Merge newer cooldown timestamps and replay openPosition atomically without overwriting live state keys.
+    // Merge newer cooldown timestamps monotonically, and guard openPosition updates on an unchanged live cursor.
     if (stateRow) {
-      const updates = [];
       const cooldownEntries = Object.entries(cursorState.cooldowns).filter(
         ([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === 'number' && Number.isFinite(v),
       );
@@ -241,7 +240,7 @@ try {
           const path = `$.${k}`;
           expr = `json_set(${expr}, ${sqlVal(path)}, MAX(COALESCE(CAST(json_extract(${expr}, ${sqlVal(path)}) AS INTEGER), 0), ${sqlVal(Math.round(v))}))`;
         }
-        updates.push(`cooldowns_json = ${expr}`);
+        stmts.push(`UPDATE ticker_state SET cooldowns_json = ${expr} WHERE symbol = ${sqlVal(symbol)};`);
       }
       if (replaceBackfill) {
         const openPosJson = cursorState.openPosition ? JSON.stringify(cursorState.openPosition) : null;
@@ -249,10 +248,15 @@ try {
         const metricsExpr = openPosJson
           ? `json_set(${baseMetrics}, '$.openPosition', json(${sqlVal(openPosJson)}))`
           : `json_set(${baseMetrics}, '$.openPosition', NULL)`;
-        updates.push(`metrics_json = ${metricsExpr}`);
-      }
-      if (updates.length > 0) {
-        stmts.push(`UPDATE ticker_state SET ${updates.join(', ')} WHERE symbol = ${sqlVal(symbol)};`);
+        const snap5 = Number(stateRow.last_5m_ts ?? 0);
+        const snap15 = Number(stateRow.last_15m_ts ?? 0);
+        const snap1h = Number(stateRow.last_1h_ts ?? 0);
+        // Only overwrite openPosition when no concurrent live tick has advanced the evaluation cursor.
+        stmts.push(
+          `UPDATE ticker_state SET metrics_json = ${metricsExpr} ` +
+            `WHERE symbol = ${sqlVal(symbol)} AND last_5m_ts = ${sqlVal(snap5)} ` +
+            `AND last_15m_ts = ${sqlVal(snap15)} AND last_1h_ts = ${sqlVal(snap1h)};`,
+        );
       }
     }
 

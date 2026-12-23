@@ -86,7 +86,7 @@
     } catch {
       clientTimeZone = undefined;
     }
-    const prefs = readMarketPrefs(window.localStorage);
+    const prefs = readMarketPrefs();
     showSuperTrend = prefs.showSuperTrend;
     showVwap = prefs.showVwap;
     showLevels = prefs.showLevels;
@@ -107,18 +107,15 @@
 
   $effect(() => {
     if (!prefsHydrated || typeof window === "undefined") return;
-    writeMarketPrefs(
-      {
-        symbol: selectedSymbol,
-        tf,
-        showSuperTrend,
-        showVwap,
-        showLevels,
-        showSignals,
-        signalCategory,
-      },
-      window.localStorage,
-    );
+    writeMarketPrefs({
+      symbol: selectedSymbol,
+      tf,
+      showSuperTrend,
+      showVwap,
+      showLevels,
+      showSignals,
+      signalCategory,
+    });
   });
 
   $effect(() => {
