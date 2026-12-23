@@ -637,6 +637,28 @@ importers:
         specifier: 'catalog:'
         version: 4.148.0(@types/node@26.5.1)
 
+  apps/trade-bot:
+    dependencies:
+      '@hasbai/messaging':
+        specifier: workspace:*
+        version: link:../../packages/messaging
+      '@hasbai/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.5.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.0(@opentelemetry/api@1.10.0)(@types/node@26.5.1)(@vitest/coverage-v8@5.0.0)(jsdom@30.0.1)(vite@8.3.0(@types/node@26.5.1)(jiti@2.7.0)(yaml@2.9.1))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.148.0(@types/node@26.5.1)
+
   apps/wechat:
     dependencies:
       '@hasbai/auth':

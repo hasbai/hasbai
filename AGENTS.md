@@ -13,6 +13,7 @@
 | 图床 / Images | `apps/images`（`images`） | 5177（`pnpm dev:images`） | [图床边界与路由](docs/images/README.md) |
 | AI / 统一模型服务 | `apps/ai`（`ai-service`） | 5178（`pnpm dev:ai`）/ API 8787 | [AI 边界与路由](docs/ai/README.md) |
 | 微信 / WeChat Bot | `apps/wechat`（`wechat`） | 无前端 | [WeChat 边界与路由](docs/wechat/README.md) |
+| 盯盘 / Trade Bot | `apps/trade-bot`（`trade-bot`） | 无前端 | [Trade Bot 边界与 D1](docs/trade-bot/README.md) |
 
 目标目录缺失时，先核对 `git status --short --branch`、`git worktree list` 与最新 `origin/main` 目录树。随后复用包含目标应用的干净工作区。不得为定位而强制切换、重置或覆盖其他任务。不得要求用户重发已存在的项目地址。机器专属路径不得作为永久代码入口。
 
