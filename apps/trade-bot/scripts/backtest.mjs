@@ -229,6 +229,82 @@ function runStrategy(name, ctx, opts) {
     pos = null;
   };
 
+  const queueSignalExits = (sigs) => {
+    if (!pos || pendingExit || sigs.length === 0) return;
+    if (opts.mode === 'hybrid') {
+      const oppExhaustion = sigs.some((s) =>
+        pos.direction === 1 ? s.kind === 'EXHAUSTION_HIGH' : s.kind === 'EXHAUSTION_LOW',
+      );
+      if (oppExhaustion) pendingExit = { reason: 'EXHAUSTION_EXIT' };
+    } else if (opts.mode === 'prod_unified') {
+      const exitSig = sigs.find((s) =>
+        pos.direction === 1 ? s.kind === 'EXIT_LONG' : s.kind === 'EXIT_SHORT',
+      );
+      if (exitSig) pendingExit = { reason: exitSig.kind };
+    } else if (opts.mode === 'trend_flip' || opts.mode === 'trend_flip_daily') {
+      const flipSig = sigs.find((s) =>
+        pos.direction === 1 ? s.kind === 'TREND_BEAR' : s.kind === 'TREND_BULL',
+      );
+      if (flipSig) {
+        pendingExit = { reason: 'TREND_FLIP' };
+        if (opts.mode === 'trend_flip' || passesEntryFilter(flipSig, { dailyAligned: true })) {
+          pendingEntry = { direction: flipSig.direction, risk: 0, tpMult: null, signalTs: flipSig.ts };
+        }
+      }
+    }
+  };
+
+  const queueSignalEntries = (sigs, refClose) => {
+    if ((!pos || pendingExit) && !pendingEntry && sigs.length > 0) {
+      if (opts.mode === 'prod_unified') {
+        for (const sig of sigs) {
+          if (
+            sig.kind === 'TREND_BULL'
+            || sig.kind === 'TREND_BEAR'
+            || sig.kind === 'ENTRY_LONG'
+            || sig.kind === 'ENTRY_SHORT'
+          ) {
+            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts };
+            break;
+          }
+        }
+      } else if (opts.mode === 'trend_flip' || opts.mode === 'trend_flip_daily') {
+        if (!pos) {
+          for (const sig of sigs) {
+            if (sig.kind !== 'TREND_BULL' && sig.kind !== 'TREND_BEAR') continue;
+            if (opts.mode === 'trend_flip_daily' && !passesEntryFilter(sig, { dailyAligned: true })) continue;
+            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts };
+            break;
+          }
+        }
+      } else if (!pos) {
+        for (const sig of sigs) {
+          if (sig.kind !== 'ENTRY_LONG' && sig.kind !== 'ENTRY_SHORT') continue;
+          if (!passesEntryFilter(sig, opts.filter)) continue;
+          let risk = 0;
+          if (opts.stopBasis === 'atr15') {
+            const a = m15Idx >= 0 ? m15Atr[m15Idx] : refClose * 0.004;
+            risk = Math.max(a * (opts.stopMult ?? 2.0), refClose * 0.002);
+          } else if (opts.stopBasis === 'atr1h') {
+            const a = h1Idx >= 0 ? h1Atr[h1Idx] : refClose * 0.008;
+            risk = Math.max(a * (opts.stopMult ?? 1.5), refClose * 0.003);
+          }
+          pendingEntry = {
+            direction: sig.direction,
+            risk,
+            tpMult: opts.tpMult ?? null,
+            beArmedAtR: opts.beArmedAtR ?? 1.0,
+            trailAfterR: opts.trailAfterR ?? 0,
+            trailTf: opts.trailTf ?? '15m',
+            maxHoldHours: opts.maxHoldHours ?? null,
+            signalTs: sig.ts,
+          };
+          break;
+        }
+      }
+    }
+  };
+
   for (let i = 0; i < bars5m.length; i++) {
     const bar = bars5m[i];
     if (bar.ts < startTs) {
@@ -244,7 +320,16 @@ function runStrategy(name, ctx, opts) {
     }
     if (bar.ts > endTs) break;
 
-    // Step 1: Execute any queued exit from previous bar's close at THIS bar's OPEN
+    const allBarSigs = signalsByBarTs.get(bar.ts) ?? [];
+    // Signals from quiet/missing bar slots whose ts precedes bar.ts fill at THIS bar's open (first available open).
+    const openSigs = allBarSigs.filter((s) => s.ts < bar.ts);
+    const closeSigs = allBarSigs.filter((s) => s.ts >= bar.ts);
+    if (openSigs.length > 0) {
+      queueSignalExits(openSigs);
+      queueSignalEntries(openSigs, bar.open);
+    }
+
+    // Step 1: Execute any queued exit from previous bar's close (or gap-delayed quiet-bucket signal) at THIS bar's OPEN
     if (pos && pendingExit) {
       closeAt(bar.ts, bar.open, pendingExit.reason);
       pendingExit = null;
@@ -337,8 +422,6 @@ function runStrategy(name, ctx, opts) {
       prevH1Dir = newDir;
     }
 
-    const barSigs = signalsByBarTs.get(bar.ts) ?? [];
-
     // Step 5: Evaluate indicator-based exits at bar close -> queue for next bar open
     if (pos && !closedIntraday) {
       if (opts.mode === 'st15m_or_st1h') {
@@ -349,7 +432,7 @@ function runStrategy(name, ctx, opts) {
       } else if (opts.mode === 'st1h_hard_sl') {
         if (h1FlippedAgainst) pendingExit = { reason: 'ST1H_FLIP' };
       } else if (opts.mode === 'hybrid') {
-        const oppExhaustion = barSigs.some((s) =>
+        const oppExhaustion = closeSigs.some((s) =>
           pos.direction === 1 ? s.kind === 'EXHAUSTION_HIGH' : s.kind === 'EXHAUSTION_LOW',
         );
         const holdHours = (bar.ts - pos.entryTs) / HOUR_MS;
@@ -386,75 +469,13 @@ function runStrategy(name, ctx, opts) {
             }
           }
         }
-      } else if (opts.mode === 'prod_unified') {
-        const exitSig = barSigs.find((s) =>
-          pos.direction === 1 ? s.kind === 'EXIT_LONG' : s.kind === 'EXIT_SHORT',
-        );
-        if (exitSig) {
-          pendingExit = { reason: exitSig.kind };
-        }
-      } else if (opts.mode === 'trend_flip' || opts.mode === 'trend_flip_daily') {
-        const flipSig = barSigs.find((s) =>
-          pos.direction === 1 ? s.kind === 'TREND_BEAR' : s.kind === 'TREND_BULL',
-        );
-        if (flipSig) {
-          pendingExit = { reason: 'TREND_FLIP' };
-          if (opts.mode === 'trend_flip' || passesEntryFilter(flipSig, { dailyAligned: true })) {
-            pendingEntry = { direction: flipSig.direction, risk: 0, tpMult: null, signalTs: bar.ts };
-          }
-        }
+      } else {
+        queueSignalExits(closeSigs);
       }
     }
 
     // Step 6: Evaluate new entries when flat (and no entry already queued)
-    if ((!pos || pendingExit) && !pendingEntry) {
-      if (opts.mode === 'prod_unified') {
-        for (const sig of barSigs) {
-          if (
-            sig.kind === 'TREND_BULL'
-            || sig.kind === 'TREND_BEAR'
-            || sig.kind === 'ENTRY_LONG'
-            || sig.kind === 'ENTRY_SHORT'
-          ) {
-            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: bar.ts };
-            break;
-          }
-        }
-      } else if (opts.mode === 'trend_flip' || opts.mode === 'trend_flip_daily') {
-        if (!pos) {
-          for (const sig of barSigs) {
-            if (sig.kind !== 'TREND_BULL' && sig.kind !== 'TREND_BEAR') continue;
-            if (opts.mode === 'trend_flip_daily' && !passesEntryFilter(sig, { dailyAligned: true })) continue;
-            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: bar.ts };
-            break;
-          }
-        }
-      } else if (!pos) {
-        for (const sig of barSigs) {
-          if (sig.kind !== 'ENTRY_LONG' && sig.kind !== 'ENTRY_SHORT') continue;
-          if (!passesEntryFilter(sig, opts.filter)) continue;
-          let risk = 0;
-          if (opts.stopBasis === 'atr15') {
-            const a = m15Idx >= 0 ? m15Atr[m15Idx] : bar.close * 0.004;
-            risk = Math.max(a * (opts.stopMult ?? 2.0), bar.close * 0.002);
-          } else if (opts.stopBasis === 'atr1h') {
-            const a = h1Idx >= 0 ? h1Atr[h1Idx] : bar.close * 0.008;
-            risk = Math.max(a * (opts.stopMult ?? 1.5), bar.close * 0.003);
-          }
-          pendingEntry = {
-            direction: sig.direction,
-            risk,
-            tpMult: opts.tpMult ?? null,
-            beArmedAtR: opts.beArmedAtR ?? 1.0,
-            trailAfterR: opts.trailAfterR ?? 0,
-            trailTf: opts.trailTf ?? '15m',
-            maxHoldHours: opts.maxHoldHours ?? null,
-            signalTs: bar.ts,
-          };
-          break;
-        }
-      }
-    }
+    queueSignalEntries(closeSigs, bar.close);
   }
 
   if (pos) {
