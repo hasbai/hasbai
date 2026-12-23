@@ -160,10 +160,21 @@ describe('evaluateMarket signal engine', () => {
       symbol: 'QQQ',
       bars5m: [...bars5m, { ...spikeBar, volume: 12000 }],
       bars1d: buildDaily(),
-      snapshot: { ...healthySnap, lqSpread: 0.01 },
+      snapshot: { ...healthySnap, lqSpread: 0.01, timestamp: new Date(spikeBar.ts).toISOString() },
       prevState: boot.nextState,
     });
     expect(wideRes.signals.filter((s) => s.kind === 'ANOMALY_UP')).toHaveLength(0);
+
+    const staleWideRes = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, { ...spikeBar, volume: 12000 }],
+      bars1d: buildDaily(),
+      snapshot: { ...healthySnap, lqSpread: 0.01, timestamp: new Date(spikeBar.ts + 6 * 3_600_000).toISOString() },
+      prevState: boot.nextState,
+    });
+    const staleAnomaly = staleWideRes.signals.find((s) => s.kind === 'ANOMALY_UP');
+    expect(staleAnomaly).toBeDefined();
+    expect(staleAnomaly?.metrics.spreadBps).toBeNull();
 
     const goodRes = evaluateMarket({
       symbol: 'QQQ',

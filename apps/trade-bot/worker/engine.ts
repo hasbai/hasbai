@@ -7,7 +7,7 @@ import {
   areAllTickersBootstrapped,
   backfillSignalOutcomes,
   commitEvaluation,
-  countBars1d,
+  getBars1dStats,
   getBars5mStats,
   getEnabledTickers,
   getNextBar5mTs,
@@ -70,6 +70,15 @@ export function buildIntraday5mWindows(
     cursorMs = nextMs;
   }
   return windows;
+}
+
+export function computeDailyStartDate(now: number, _prevCount1d: number, latestDate: string | null): string {
+  const defaultStart = utcDateOffset(now, -120);
+  if (!latestDate) return defaultStart;
+  const latestMs = Date.parse(`${latestDate}T00:00:00Z`);
+  if (!Number.isFinite(latestMs)) return defaultStart;
+  const resumeStart = utcDateOffset(latestMs, -5);
+  return resumeStart < defaultStart ? resumeStart : defaultStart;
 }
 
 export type TickTickerResult = {
@@ -183,9 +192,9 @@ async function tickTicker(
 
   try {
     const stateRow = await readTickerState(db, symbol);
-    const [stats5m, prevCount1d] = await Promise.all([
+    const [stats5m, stats1d] = await Promise.all([
       getBars5mStats(db, symbol),
-      countBars1d(db, symbol),
+      getBars1dStats(db, symbol),
     ]);
 
     const windows = buildIntraday5mWindows(now, stats5m.count, stats5m.latestTs);
@@ -210,8 +219,9 @@ async function tickTicker(
     }
 
     let lastDailyFetchDate = stateRow?.last_daily_fetch_date ?? null;
-    if (prevCount1d < 60 || lastDailyFetchDate !== todayUtc) {
-      const incoming1d = await fetchDailyEod(baseUrl, tiingoKey, symbol, utcDateOffset(now, -120));
+    if (stats1d.count < 60 || lastDailyFetchDate !== todayUtc) {
+      const dailyStart = computeDailyStartDate(now, stats1d.count, stats1d.latestDate);
+      const incoming1d = await fetchDailyEod(baseUrl, tiingoKey, symbol, dailyStart);
       await upsertBars1d(db, symbol, incoming1d);
       dailyFetched = incoming1d.length;
       lastDailyFetchDate = todayUtc;

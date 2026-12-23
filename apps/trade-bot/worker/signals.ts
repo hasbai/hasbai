@@ -271,7 +271,13 @@ export function evaluateMarket(params: {
   const latest5mAtr = m5Atr[i5m];
 
   const lqSpread = snapshot?.lqSpread ?? null;
-  const spreadBps = lqSpread !== null ? round(lqSpread * 10_000, 1) : null;
+  const snapshotTs = snapshot ? Date.parse(snapshot.timestamp) : Number.NaN;
+  const spreadForBar = (barCloseTs: number, maxAgeMs: number): number | null => {
+    if (lqSpread === null || !Number.isFinite(snapshotTs)) return null;
+    return Math.abs(barCloseTs - snapshotTs) <= maxAgeMs ? lqSpread : null;
+  };
+  const latestSpread = spreadForBar(latest5m.ts, 10 * 60_000);
+  const spreadBps = latestSpread !== null ? round(latestSpread * 10_000, 1) : null;
 
   const metrics: TickerMetricsSnapshot = {
     price: round(latest5m.close),
@@ -317,7 +323,14 @@ export function evaluateMarket(params: {
     return { signals: [], nextState, metrics };
   }
 
-  const buildSignalMetricsAt = (h1Idx: number, m15Idx: number, m5Idx: number, priceForDaily: number): SignalMetrics => {
+  const buildSignalMetricsAt = (
+    h1Idx: number,
+    m15Idx: number,
+    m5Idx: number,
+    priceForDaily: number,
+    barCloseTs: number,
+    spreadWindowMs: number,
+  ): SignalMetrics => {
     const h1Dir: -1 | 0 | 1 = h1Idx >= 0 ? h1St.direction[h1Idx] : 0;
     const h1Line = h1Idx >= 0 ? round(h1St.line[h1Idx]) : null;
     const h1AdxVal = h1Idx >= 0 ? round(h1Adx.adx[h1Idx], 1) : null;
@@ -333,6 +346,7 @@ export function evaluateMarket(params: {
     const m5Ret = b5 && b5.open > 0 ? round(((b5.close - b5.open) / b5.open) * 100, 2) : 0;
     const m15Ret = b5 && b5Prev3 && b5Prev3.open > 0 ? round(((b5.close - b5Prev3.open) / b5Prev3.open) * 100, 2) : 0;
     const m5RvolVal = b5 && m5MedVol[m5Idx] > 0 ? round(b5.volume / m5MedVol[m5Idx], 2) : null;
+    const barSpread = spreadForBar(barCloseTs, spreadWindowMs);
 
     return {
       h1SuperTrendDir: h1Dir,
@@ -346,7 +360,7 @@ export function evaluateMarket(params: {
       m15RetPct: m15Ret,
       m5Rvol: m5RvolVal,
       m5Volume: b5 ? Math.round(b5.volume) : 0,
-      spreadBps,
+      spreadBps: barSpread !== null ? round(barSpread * 10_000, 1) : null,
       dailyBias: daily.bias,
       dailyEma20: daily.ema20,
       dailyEma50: daily.ema50,
@@ -377,18 +391,19 @@ export function evaluateMarket(params: {
           dir === 1
             ? `1H SuperTrend(10,3) 翻多，突破防守位 ${round(h1St.line[k])}`
             : `1H SuperTrend(10,3) 翻空，跌破防守位 ${round(h1St.line[k])}`,
-        metrics: buildSignalMetricsAt(k, m15Idx, m5Idx, bar1h.close),
+        metrics: buildSignalMetricsAt(k, m15Idx, m5Idx, bar1h.close, fire1hTs, 65 * 60_000),
       });
     }
     running1hDir = dir;
   }
 
   // L3: evaluate every unprocessed completed 15m bar chronologically
-  const spreadOk15m = lqSpread === null || lqSpread <= 0.002;
   for (let j = 1; j < bars15m.length; j++) {
     const bar15 = bars15m[j];
     if (bar15.ts <= prevState.last15mTs) continue;
     const fire15mTs = bar15.ts + 10 * 60_000;
+    const spread15 = spreadForBar(fire15mTs, 20 * 60_000);
+    const spreadOk15m = spread15 === null || spread15 <= 0.002;
     const h1Idx = findLatestIndexAtOrBefore(bars1h, fire15mTs, 55 * 60_000);
     const m5Idx = findLatestIndexAtOrBefore(bars5m, fire15mTs, 0);
     const causal1hDir: -1 | 0 | 1 = h1Idx >= 0 ? h1St.direction[h1Idx] : prevState.last1hDir;
@@ -417,7 +432,7 @@ export function evaluateMarket(params: {
           session: sess15,
           price: round(bar15.close),
           reason: `${trigger}，顺 1H 多头且站上 24h VWAP(${round(currVwap24)})`,
-          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close),
+          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.ENTRY_LONG = fire15mTs;
       } else if (
@@ -437,7 +452,7 @@ export function evaluateMarket(params: {
           session: sess15,
           price: round(bar15.close),
           reason: `${trigger}，顺 1H 空头且跌破 24h VWAP(${round(currVwap24)})`,
-          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close),
+          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.ENTRY_SHORT = fire15mTs;
       }
@@ -454,7 +469,7 @@ export function evaluateMarket(params: {
           session: sess15,
           price: round(bar15.close),
           reason: `15m RSI 达到 ${round(currRsi15, 1)}（极度超买）且放量 RVOL=${round(rvol15, 1)}x，慎防追高回调`,
-          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close),
+          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.EXHAUSTION_HIGH = fire15mTs;
       } else if (currRsi15 <= 24 && canFire(nextCooldowns, 'EXHAUSTION_LOW', fire15mTs, COOLDOWN_MS.EXHAUSTION)) {
@@ -466,7 +481,7 @@ export function evaluateMarket(params: {
           session: sess15,
           price: round(bar15.close),
           reason: `15m RSI 跌至 ${round(currRsi15, 1)}（极度超卖）且放量 RVOL=${round(rvol15, 1)}x，留意反弹`,
-          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close),
+          metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.EXHAUSTION_LOW = fire15mTs;
       }
@@ -474,10 +489,11 @@ export function evaluateMarket(params: {
   }
 
   // L4: evaluate every unprocessed 5m bar chronologically for flash impulse anomalies
-  const spreadOk5m = lqSpread === null || lqSpread <= 0.0025;
   for (let m = 0; m < bars5m.length; m++) {
     const bar5 = bars5m[m];
     if (bar5.ts <= prevState.last5mTs) continue;
+    const spread5 = spreadForBar(bar5.ts, 10 * 60_000);
+    const spreadOk5m = spread5 === null || spread5 <= 0.0025;
     const sess5 = classifySession(bar5.ts);
     const body = Math.abs(bar5.close - bar5.open);
     const minVol5m = sess5 === 'RTH' ? 2000 : 300;
@@ -507,7 +523,7 @@ export function evaluateMarket(params: {
           session: sess5,
           price: round(bar5.close),
           reason: `${triggerText}，量比 RVOL=${round(rvol5!, 1)}x（盘面异动预警，非直接追单信号）`,
-          metrics: buildSignalMetricsAt(h1Idx, m15Idx, m, bar5.close),
+          metrics: buildSignalMetricsAt(h1Idx, m15Idx, m, bar5.close, bar5.ts, 10 * 60_000),
         });
         nextCooldowns.ANOMALY = bar5.ts;
       }
