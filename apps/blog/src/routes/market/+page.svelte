@@ -690,9 +690,9 @@
   .status-pill {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--muted-foreground);
@@ -719,11 +719,9 @@
   }
   .status-pill.live .status-dot {
     background: #16a34a;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #16a34a 20%, transparent);
   }
   :global(.dark) .status-pill.live .status-dot {
     background: #34d399;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #34d399 22%, transparent);
   }
   .head-right {
     display: flex;
@@ -747,7 +745,7 @@
     justify-content: space-between;
     gap: 14px 20px;
     padding: 16px 20px;
-    border-radius: 14px;
+    border-radius: 12px;
     background: var(--card);
     border: 1px solid var(--border);
     box-shadow: var(--paper-shadow);
@@ -767,8 +765,8 @@
     background: var(--secondary);
     border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    letter-spacing: normal;
     line-height: 1.2;
   }
   .quote-price {
@@ -787,28 +785,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 9px;
-    border-radius: 999px;
+    padding: 4px;
+    border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
     line-height: 1;
-    background: var(--secondary);
   }
   .delta-pill .delta-label {
-    opacity: 0.72;
-    font-size: 11px;
-  }
-  .delta-pill.up {
-    background: color-mix(in srgb, #16a34a 11%, transparent);
-  }
-  :global(.dark) .delta-pill.up {
-    background: color-mix(in srgb, #34d399 13%, transparent);
-  }
-  .delta-pill.down {
-    background: color-mix(in srgb, #dc2626 11%, transparent);
-  }
-  :global(.dark) .delta-pill.down {
-    background: color-mix(in srgb, #f87171 14%, transparent);
+    color: var(--muted-foreground);
+    font-size: 12px;
   }
   .ticker-right {
     display: flex;
@@ -873,7 +858,7 @@
   }
   .pill-group button {
     min-height: 30px;
-    padding: 0 11px;
+    padding: 0 12px;
     border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
@@ -898,8 +883,8 @@
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 0 11px;
-    border-radius: 999px;
+    padding: 0 12px;
+    border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
     line-height: 1;
@@ -936,7 +921,7 @@
 
   /* Unified Chart Panel */
   .chart-panel {
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--card);
     box-shadow: var(--paper-shadow);
@@ -948,7 +933,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 12px;
-    padding: 10px 14px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--border);
     background: color-mix(in srgb, var(--muted) 52%, var(--card));
   }
@@ -988,7 +973,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 14px;
+    padding: 12px 16px;
     border-top: 1px solid var(--border);
     background: color-mix(in srgb, var(--highlight) 7%, var(--card));
     font-size: 12px;
@@ -1032,8 +1017,8 @@
     gap: 12px;
   }
   .layer-card {
-    padding: 16px 18px;
-    border-radius: 14px;
+    padding: 16px;
+    border-radius: 12px;
     background: var(--card);
     border: 1px solid var(--border);
     box-shadow: var(--paper-shadow);
@@ -1043,7 +1028,7 @@
   .layer-head {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
   .layer-dot {
     width: 6px;
@@ -1059,7 +1044,7 @@
     font-size: 11px;
     font-weight: 500;
     color: var(--muted-foreground);
-    letter-spacing: 0.04em;
+    letter-spacing: normal;
   }
   .layer-main {
     font-size: 19px;
@@ -1124,9 +1109,9 @@
   .stat-chip {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     padding: 5px 11px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: var(--card);
     border: 1px solid var(--border);
     font-size: 11px;
@@ -1154,7 +1139,7 @@
   }
   .signals-table-wrap {
     overflow-x: auto;
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--card);
     box-shadow: var(--paper-shadow);
@@ -1167,7 +1152,7 @@
   }
   .signals-table th,
   .signals-table td {
-    padding: 10px 13px;
+    padding: 12px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     white-space: nowrap;
@@ -1216,7 +1201,7 @@
     display: inline-flex;
     align-items: center;
     padding: 3px 8px;
-    border-radius: 999px;
+    border-radius: 6px;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
@@ -1232,7 +1217,7 @@
   .signals-empty {
     padding: 32px;
     text-align: center;
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--card);
     font-size: 13px;
@@ -1251,14 +1236,9 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  @media (max-width: 780px) {
-    .market-page {
-      padding-top: 76px;
-    }
-  }
   @media (max-width: 639px) {
     .market-page {
-      padding-top: 76px;
+      padding-top: 24px;
       gap: 16px;
     }
     .head-title-row h1 {

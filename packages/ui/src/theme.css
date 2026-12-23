@@ -1,6 +1,6 @@
 @custom-variant dark (&:is(.dark *));
 @theme inline {
-  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: var(--ui-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -45,6 +45,40 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+:root {
+  --ui-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --nav-mark: var(--primary);
+}
+@layer base {
+  :where(html:lang(zh), article:lang(zh)) { line-break: strict; }
+  :where(h1, h2, h3) { text-wrap: balance; }
+  :where(nav, [data-slot="button"]) svg.lucide { stroke-width: 1.75; }
+}
+
+/* Current section, independent of the keyboard focus outline. */
+.section-nav :is([aria-current="page"], [aria-pressed="true"]) {
+  position: relative;
+}
+.section-nav :is([aria-current="page"], [aria-pressed="true"])::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: var(--nav-mark);
+  border-radius: 2px;
+  inset-inline-start: var(--mark-left, calc(50% - 10px));
+  inset-block-end: var(--mark-bottom, 0);
+  width: var(--mark-width, 20px);
+  height: var(--mark-height, 2px);
+}
+@media (min-width: 641px) {
+  .section-nav.vertical {
+    --mark-left: 0;
+    --mark-bottom: calc(50% - 10px);
+    --mark-width: 2px;
+    --mark-height: 20px;
+  }
+}
+
 /* Keep keyboard focus on one contour, without an outer ring or gap. */
 @layer base {
   :where(a, button, input, textarea, select, summary, [contenteditable="true"], [role="button"], [role="switch"]):focus-visible {
@@ -62,7 +96,7 @@
 /* Shared interaction timing for every application. */
 @media (prefers-reduced-motion: no-preference) {
  :where(button,a,input,textarea,select,summary){transition-property:color,background-color,border-color,box-shadow,opacity;transition-duration:150ms;transition-timing-function:ease-out}
- :where(button,[role="button"]):active:not(:disabled){scale:.97;transition:scale 80ms ease-out}
+ :where(button,[role="button"]):active:not(:disabled){scale:.985;transition:scale 100ms ease-out}
  :where(details[open])>:not(summary){animation:ui-reveal 160ms ease-out}
 }
 @keyframes ui-reveal{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}

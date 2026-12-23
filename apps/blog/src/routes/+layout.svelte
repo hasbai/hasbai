@@ -89,7 +89,7 @@
         ><SnowflakeMark size={27} strokeWidth={2.3} /></span
       ><span class="wordmark-label">{site.name}</span></a
     >
-    <nav class="site-nav" aria-label={t("主导航")}>
+    <nav class="site-nav section-nav" aria-label={t("主导航")}>
       {#each nav as item}<a
           href={link(item.href)}
           aria-current={current(item.href) ? "page" : undefined}>{item.label}</a

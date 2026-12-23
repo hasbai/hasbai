@@ -179,18 +179,18 @@
   </div>
   <div class="flex items-center justify-between gap-3">
     <div
-      class="flex min-w-0 flex-1 rounded-full bg-card/80 p-1"
+      class="flex min-w-0 flex-1 rounded-xl border bg-card p-1"
       role="group"
       aria-label="报表视图"
     >
       {#each [["overview", "总览"], ["assets", "资产负债"], ["cash", "现金流量"], ["profit", "损益"]] as [key, label]}<Button
-          class="min-w-0 flex-1 rounded-full px-2"
+          class="min-w-0 flex-1 rounded-lg px-2"
           variant={view === key ? "default" : "ghost"}
           aria-pressed={view === key}
           onclick={() => showView(key)}>{label}</Button
         >{/each}
     </div>
-    <div class="hidden max-w-40 sm:block">
+    <div class="hidden w-48 sm:block">
       <Field
         label="报表月份"
         type="month"
@@ -223,7 +223,7 @@
         {/each}
       </div>
     {/if}
-    <div class="ml-auto w-40 shrink-0 sm:hidden">
+    <div class="ml-auto w-48 shrink-0 sm:hidden">
       <Field
         label="报表月份"
         type="month"
@@ -250,7 +250,7 @@
         aria-label="净资产"
       >
         {#if !masked}<div
-            class="net-worth-trend pointer-events-none absolute right-0 bottom-0 w-1/2 opacity-65"
+            class="net-worth-trend pointer-events-none absolute right-6 bottom-4 w-2/5"
           >
             <BalanceSparkline
               start={range.start}

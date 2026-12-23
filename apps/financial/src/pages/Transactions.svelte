@@ -178,7 +178,7 @@
 <div class="page">
   <div class="page-heading pr-12">
     <h1>交易流水</h1>
-    <div class="max-w-40">
+    <div class="w-48 max-w-full">
       <Field
         label="流水月份"
         type="month"

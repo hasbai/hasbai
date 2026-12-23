@@ -84,7 +84,7 @@
           <h2>节点</h2>
           <Button variant="ghost" href="#nodes">管理节点</Button>
         </div>
-        <div class="panel-body">
+        <div class="panel-body node-list">
           {#each nodes as node}<div class="binding">
               <div>
                 <h3>{node.name}</h3>
@@ -92,7 +92,7 @@
                   >{node.node_type.toUpperCase()} · {node.user_count} 位用户</span
                 >
               </div>
-              <Badge variant={node.enabled ? "secondary" : "outline"}
+              <Badge data-enabled={String(node.enabled)} variant={node.enabled ? "secondary" : "outline"}
                 >{node.enabled ? "已启用" : "已停用"}</Badge
               >
             </div>{:else}<div class="empty">
@@ -103,7 +103,7 @@
       </section>
       <section class="panel">
         <div class="panel-head"><h2>待处理</h2></div>
-        <div class="panel-body stack">
+        <div class="panel-body stack pending-list">
           <div class="binding">
             <span>待启用用户</span><Button variant="outline" href="#members"
               >{users.filter((u) => !u.enabled).length}</Button

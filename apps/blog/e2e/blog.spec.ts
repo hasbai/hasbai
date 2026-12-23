@@ -54,6 +54,13 @@ test('SSR, cached public navigation, skeleton, canonical URLs and reading states
   expect(footerNote).not.toBeNull();
   expect(footerNote!.x).toBe(footerNavigation!.x);
   expect(footerNote!.y).toBeGreaterThanOrEqual(footerNavigation!.y + footerNavigation!.height);
+  if (page.viewportSize()!.width <= 780) {
+    const navigation = page.getByRole('navigation', { name: '主导航' });
+    const navBox = (await navigation.boundingBox())!;
+    const headingBox = (await page.locator('.hero-center h1').boundingBox())!;
+    expect(navBox.y + navBox.height).toBeLessThanOrEqual(headingBox.y);
+    await expect(navigation).toBeInViewport();
+  }
   await expect(page).toHaveScreenshot('home.png', { fullPage: true });
   await page.getByRole('button', { name: '切换深色' }).click();
   await expect(page.locator('.hero-center h1')).toHaveCSS('color', 'rgb(240, 240, 240)');
@@ -444,7 +451,8 @@ test("multilingual routes, fallback, language settings and translation editing",
   if (page.viewportSize()!.width <= 780) {
     const noticeBox = (await notifications.boundingBox())!;
     const navBox = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
-    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(navBox.y - 8);
+    expect(navBox.y + navBox.height).toBeLessThanOrEqual(noticeBox.y - 8);
+    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(page.viewportSize()!.height - 8);
   }
   await notifications.hover();
   await expect(page).toHaveScreenshot("translation-notification.png", { fullPage: false });

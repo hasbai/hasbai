@@ -112,18 +112,22 @@
     min-height: 48px;
   }
 }
+@media (min-width: 640px) {
+  .net-worth-card:has(.net-worth-trend) .money { max-width: 54%; }
+}
+.section-nav { --nav-mark: var(--asset); }
 .money {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: normal;
 }
 .finance-card {
-  @apply rounded-2xl border border-white/70 bg-card text-card-foreground shadow-[0_4px_24px_-12px_rgba(42,62,83,0.12)] dark:border-border;
+  @apply rounded-xl border bg-card text-card-foreground shadow-xs dark:shadow-none;
 }
 .icon-tile {
   @apply grid size-10 shrink-0 place-items-center rounded-xl;
 }
 .field-input {
-  @apply w-full min-w-0 rounded-4xl border bg-input/30 px-3 py-2 text-base focus-visible:border-ring disabled:opacity-50 md:text-sm;
+  @apply w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base focus-visible:border-ring disabled:opacity-50 md:text-sm;
 }
 .page {
   @apply space-y-4;
@@ -430,11 +434,11 @@ html {
     flex: 1;
     min-width: 0;
     min-height: 52px;
-    gap: 5px;
-    border-radius: 16px;
+    gap: 4px;
+    border-radius: 10px;
   }
   .mobile-navigation a[aria-current="page"] {
-    background: var(--accent);
+    color: var(--primary);
     font-weight: 600;
   }
   .mobile-create {
@@ -455,9 +459,7 @@ html {
     min-height: 48px;
   }
   .finance-card {
-    border-radius: 20px;
-    box-shadow: 0 3px 16px -10px
-      color-mix(in oklch, var(--foreground), transparent 86%);
+    border-radius: 16px;
   }
   .overview-page .report-context {
     margin-top: 4px;
@@ -472,7 +474,9 @@ html {
     padding-bottom: 56px;
   }
   .net-worth-trend {
-    width: 100%;
+    right: 20px;
+    bottom: 8px;
+    width: calc(100% - 40px);
     height: 44px;
   }
   .net-worth-trend svg {

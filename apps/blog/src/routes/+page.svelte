@@ -16,27 +16,21 @@
   <link rel="canonical" href={site.origin+link("/")} />
 </svelte:head>
 
-<section class="home-hero hero-scroll-container wrap">
-  <div class="hero-glow hero-exit-bg" aria-hidden="true"></div>
+<section class="home-hero wrap">
   <div class="hero-center">
-    <span class="hero-seal hero-rise" aria-hidden="true"
-      ><SnowflakeMark size={55} /></span
-    >
-    <h1 class="hero-exit-text">
+    <h1>
       <span class="hero-greeting"
-        >{t("Hi, 这里是")} <em>{site.name}</em><span
-          class="hero-wave"
-          aria-hidden="true"><SnowflakeMark size={20} strokeWidth={2.2} /></span
-        ></span
+        >{t("Hi, 这里是")} <em>{site.name}</em></span
       ><span class="hero-statement"
         >{t("把")} <em>{t("想法")}</em> {t("写成文字，留下日常。")}</span
       >
     </h1>
-    <p class="hero-description hero-rise hero-exit-meta">
+    <p class="hero-description">
       {t("写一点思考，记一些日常，让值得留下的文字慢慢生长。")}
     </p>
   </div>
-  <div class="hero-whisper hero-rise hero-exit-meta">
+  <div class="hero-whisper">
+    <span class="hero-seal" aria-hidden="true"><SnowflakeMark size={56} strokeWidth={1.4} /></span>
     <p>{t("「写下此刻，留给以后。」")}</p>
     <nav class="hero-links" aria-label={t("探索") + site.name}>
       <a href={link("/articles")} aria-label={t("浏览文章")}

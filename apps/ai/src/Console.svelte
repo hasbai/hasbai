@@ -2,7 +2,7 @@
  import { onMount, onDestroy, tick } from 'svelte';
  import { Button } from '@hasbai/ui/button';
  import { Notice } from '@hasbai/ui/notice';
- import { Sparkles, LogOut, Sun, Moon, ArrowUpRight, ArrowUp, Square, Plus, Copy, Check, Cpu, ArrowDown } from '@lucide/svelte';
+ import { MessagesSquare, LogOut, Sun, Moon, ArrowUpRight, ArrowUp, Square, Plus, Copy, Check, Cpu, ArrowDown } from '@lucide/svelte';
  import { createLoadingProgress, LoadingBar } from '@hasbai/ui/progress';
  import Manager from './Manager.svelte';
  import ModelPicker from './ModelPicker.svelte';
@@ -71,9 +71,9 @@
 </script>
 <svelte:head><title>AI · 北极小站</title></svelte:head>
 <LoadingBar active={loading||busy||progress.active}/>
-<header class="app-header"><a class="brand" href="/"><Sparkles size={23} aria-hidden="true"/>AI 工作台</a><nav aria-label="应用"><a href="https://hasbai.xyz">博客<ArrowUpRight size={14}/></a><Button variant="ghost" onclick={theme} aria-label={dark?'切换浅色模式':'切换深色模式'}>{#if dark}<Sun size={18}/>{:else}<Moon size={18}/>{/if}</Button><Button variant="ghost" onclick={logout} aria-label="退出登录"><LogOut size={18}/></Button></nav></header>
+<header class="app-header"><a class="brand" href="/"><MessagesSquare size={23} aria-hidden="true"/>AI 工作台</a><nav aria-label="应用"><a href="https://hasbai.xyz">博客<ArrowUpRight size={14}/></a><Button variant="ghost" onclick={theme} aria-label={dark?'切换浅色模式':'切换深色模式'}>{#if dark}<Sun size={18}/>{:else}<Moon size={18}/>{/if}</Button><Button variant="ghost" onclick={logout} aria-label="退出登录"><LogOut size={18}/></Button></nav></header>
 <main class="ai-workspace" class:chat-view={tab==='use'}>
- <nav class="workspace-nav" aria-label="工作台视图"><div class="tabs"><Button variant={tab==='use'?'secondary':'ghost'} aria-pressed={tab==='use'} onclick={()=>{tab='use';void loadModels();}}>对话</Button>{#if admin}<Button variant={tab==='manage'?'secondary':'ghost'} aria-pressed={tab==='manage'} onclick={()=>tab='manage'}>Provider 与密钥</Button><Button variant={tab==='routes'?'secondary':'ghost'} aria-pressed={tab==='routes'} onclick={()=>tab='routes'}>动态路由</Button>{/if}</div><span class="gateway-label">AI Gateway</span></nav>
+ <nav class="workspace-nav" aria-label="工作台视图"><div class="section-nav tabs"><Button variant={tab==='use'?'secondary':'ghost'} aria-pressed={tab==='use'} onclick={()=>{tab='use';void loadModels();}}>对话</Button>{#if admin}<Button variant={tab==='manage'?'secondary':'ghost'} aria-pressed={tab==='manage'} onclick={()=>tab='manage'}>Provider 与密钥</Button><Button variant={tab==='routes'?'secondary':'ghost'} aria-pressed={tab==='routes'} onclick={()=>tab='routes'}>动态路由</Button>{/if}</div><span class="gateway-label">AI Gateway</span></nav>
  {#if tab==='manage' && admin}<Manager {api}/>{:else if tab==='routes' && admin}<Routes {api} onchanged={loadModels}/>{:else}
  <section class="chat-shell" aria-label="AI 对话">
   <header class="chat-toolbar"><div class="model-selection"><ModelPicker {models} bind:value={model} disabled={busy}/>{#if selected}<span class="selected-provider">{providerOf(selected)}</span>{/if}</div><Button variant="ghost" disabled={busy} onclick={fresh}><Plus size={17}/>新对话</Button></header>
@@ -81,7 +81,7 @@
   {#if error}<Notice variant="error">{error}</Notice>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="message-log" bind:this={log} role="log" tabindex="0" aria-label="消息历史" aria-live="off" onscroll={()=>{if(log)away=log.scrollHeight-log.scrollTop-log.clientHeight>80;}}>
-   {#if !messages.length}<div class="chat-welcome"><span class="welcome-icon"><Sparkles size={30}/></span><h1>开始一段对话</h1><p>{loading?'正在加载…':'选择模型，写下你想聊的内容。'}</p><div class="welcome-meta"><Cpu size={14}/>{models.length} 个可用模型</div></div>{:else}<div class="reading-column">
+   {#if !messages.length}<div class="chat-welcome"><span class="welcome-icon"><MessagesSquare size={30}/></span><h1>开始一段对话</h1><p>{loading?'正在加载…':'选择模型，写下你想聊的内容。'}</p><div class="welcome-meta"><Cpu size={14}/>{models.length} 个可用模型</div></div>{:else}<div class="reading-column">
     {#each messages as message,i}<article class="chat-message" class:from-user={message.role==='user'} aria-label={message.role==='user'?'你的消息':'模型回复'}><div class="message-author">{message.role==='user'?'你':message.name}</div><div class="message-text">{message.content || (busy?'正在思考…':'未收到回复')}</div>{#if message.role==='assistant' && !busy}<div class="message-tools"><Button variant="ghost" aria-label={copied===i?'已复制回复':'复制回复'} onclick={()=>copy(message.content,i)}>{#if copied===i}<Check size={15}/>{:else}<Copy size={15}/>{/if}</Button>{#if message.incomplete}<span>回复未完成</span>{/if}</div>{/if}</article>{/each}
    </div>{/if}
   </div>

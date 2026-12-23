@@ -19,7 +19,7 @@
   bind:this={ref}
   data-slot={dataSlot}
   class={cn(
-    "bg-input/50 border-transparent focus-visible:border-ring aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 resize-none rounded-2xl border px-3 py-3 text-base transition-[color,box-shadow,background-color] md:text-sm flex field-sizing-content min-h-16 w-full placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+    "bg-card border-input focus-visible:border-ring aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 resize-none rounded-md border px-3 py-3 text-base transition-colors md:text-sm flex field-sizing-content min-h-16 w-full placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
     className,
   )}
   bind:value
