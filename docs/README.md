@@ -23,6 +23,7 @@
 | Images | [图床边界与 API](images/README.md) | 统一图片存储、管理、AI 生图与 API |
 | AI | [AI 服务与模型目录](ai/README.md) | 模型发现、Provider/BYOK、动态路由与公共 API |
 | WeChat | [微信 Bot 会话与 MCP](wechat/README.md) | iLink 接入、持久化会话、轮询与 MCP 工具 |
+| Trade Bot | [24×5 自动盯盘](trade-bot/README.md) | Tiingo 24×5、D1 胜率回填、Secrets Store 与 Telegram 推送 |
 | Tavern | [范围与任务路由](tavern/README.md) | 架构、Agent/DO、模型与 Director、状态与图解 |
 
 各应用的 `history/` 保存方案演进、迁移与历史验收证据。当前契约链接优先，历史文件不得追加当前流程。
