@@ -1,7 +1,7 @@
 // One-time historical signal backfill for trade-bot D1.
 // Bundles worker/signals.ts + worker/indicators.ts via esbuild (shipped with wrangler) so replay logic is 100% identical to production.
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { maintenanceDb } from './d1-maintenance.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -32,37 +32,7 @@ if (isLocal && !persistDir) {
   process.exit(1);
 }
 
-const wranglerBaseArgs = isRemote
-  ? ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--remote']
-  : ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--local', '--persist-to', persistDir];
-
-function d1Query(sql) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--json', '--command', sql], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-  const parsed = JSON.parse(res.stdout);
-  return parsed[0]?.results ?? [];
-}
-
-function d1ExecuteFile(filePath) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--file', filePath], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute --file failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-}
+const { query: d1Query, apply } = await maintenanceDb(isRemote, persistDir);
 
 function sqlVal(value) {
   if (value === null || value === undefined) return 'NULL';
@@ -195,7 +165,13 @@ try {
 
     const byKind = {};
     const stmts = [];
+    // Include AUTOINCREMENT, the three non-partial indexes, and both possible state updates.
+    let estimatedRowsWritten = deduped.length * 5 + (stateRow ? 2 : 0);
     if (replaceBackfill) {
+      const [{ n }] = d1Query(
+        `SELECT COUNT(*) AS n FROM signals WHERE symbol = ${sqlVal(symbol)} AND delivery_status = 'backfill'`,
+      );
+      estimatedRowsWritten += n * 4;
       stmts.push(
         `DELETE FROM signals WHERE symbol = ${sqlVal(symbol)} AND delivery_status = 'backfill';`,
       );
@@ -263,7 +239,7 @@ try {
     if (!isDryRun && stmts.length > 0) {
       const sqlFile = join(tmpDir, `backfill-${symbol}.sql`);
       writeFileSync(sqlFile, stmts.join('\n') + '\n');
-      d1ExecuteFile(sqlFile);
+      await apply(sqlFile, estimatedRowsWritten);
     }
 
     summary.push({
@@ -272,6 +248,7 @@ try {
       bars1d: bars1d.length,
       warmIdx,
       generated: deduped.length,
+      estimatedRowsWritten,
       replaceBackfill,
       openPosition: cursorState.openPosition ?? null,
       byKind,

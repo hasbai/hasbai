@@ -15,6 +15,15 @@
   - `TELEGRAM_USER_ID`
 - **Traces 关闭**：因 Telegram Bot API URL 路径包含令牌，`observability.traces` 必须保持关闭。
 
+## D1 写入额度
+
+[Cloudflare D1 免费额度](https://developers.cloudflare.com/d1/platform/pricing/)按账户合计，每天可写 100,000 行，在 UTC 00:00 重置。新增一根 K 线会写入数据表和复合主键索引，共计 2 行。轮询日志中的 `barRowsWritten` 只统计 K 线写入，不包括租约、状态和信号。
+
+- `upload-history-d1.mjs` 默认每次最多导入 16,500 根 K 线。`--max-rows` 限制 K 线数量。`--dry-run` 只查询和估算，不预留额度。
+- 历史导入和信号回填在远程写入前查询账户当日用量。凭据须有 D1 写入和账户分析读取权限。查询失败时脚本停止写入。
+- 脚本首次远程写入时创建 `maintenance_budget` 表。每个文件按账户用量和已预留总量中的较大值计算。预计超过 80,000 行时，脚本停止，给日常业务留出 20,000 行。
+- 已完成的批次会保留。失败批次预留的额度在下一个 UTC 日重置。脚本按 `meta.rows_written` 核对每个文件的实际用量。其他应用可继续写入，统计也可能延迟。
+
 ## 四层指标与信号
 
 | 层级 | 周期 | 规则 | 信号与 `direction` |

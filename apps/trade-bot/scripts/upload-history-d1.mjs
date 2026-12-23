@@ -2,7 +2,7 @@
 // Uploads missing bars_1d first, then missing bars_5m strictly backward from MIN(ts)
 // so historical coverage grows contiguously without gaps while staying under daily D1 write limits.
 // Does NOT touch the signals table.
-import { spawnSync } from 'node:child_process';
+import { maintenanceDb, DEFAULT_BAR_LIMIT } from './d1-maintenance.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -35,8 +35,8 @@ if (isLocal && !persistDir) {
 }
 
 const filePath = resolve(getArgValue('--file') ?? join(root, '.local-trade-bot', 'QQQ-history.json'));
-const maxRowsRaw = Number(getArgValue('--max-rows') ?? '16500');
-const maxRows = Number.isFinite(maxRowsRaw) && maxRowsRaw > 0 ? Math.floor(maxRowsRaw) : 16500;
+const maxRows = args.includes('--max-rows') ? Number(getArgValue('--max-rows')) : DEFAULT_BAR_LIMIT;
+if (!Number.isSafeInteger(maxRows) || maxRows <= 0) throw new Error('--max-rows must be a positive integer.');
 
 if (!existsSync(filePath)) {
   console.error(`History file not found: ${filePath}`);
@@ -52,37 +52,7 @@ if (!/^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol)) {
 const bars5m = Array.isArray(dataset.bars5m) ? dataset.bars5m : [];
 const bars1d = Array.isArray(dataset.bars1d) ? dataset.bars1d : [];
 
-const wranglerBaseArgs = isRemote
-  ? ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--remote']
-  : ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--local', '--persist-to', persistDir];
-
-function d1Query(sql) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--json', '--command', sql], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-  const parsed = JSON.parse(res.stdout);
-  return parsed[0]?.results ?? [];
-}
-
-function d1ExecuteFile(sqlFilePath) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--file', sqlFilePath], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute --file failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-}
+const { query: d1Query, apply } = await maintenanceDb(isRemote, persistDir);
 
 function sqlVal(v) {
   if (v === null || v === undefined) return 'NULL';
@@ -94,7 +64,7 @@ function buildMultiRowInserts(table, cols, rows, toTuple) {
   const stmts = [];
   for (let i = 0; i < rows.length; i += ROWS_PER_STMT) {
     const chunk = rows.slice(i, i + ROWS_PER_STMT);
-    stmts.push(`INSERT OR IGNORE INTO ${table} (${cols}) VALUES\n${chunk.map(toTuple).join(',\n')};`);
+    stmts.push({ rows: chunk.length, sql: `INSERT OR IGNORE INTO ${table} (${cols}) VALUES\n${chunk.map(toTuple).join(',\n')};` });
   }
   return stmts;
 }
@@ -102,8 +72,8 @@ function buildMultiRowInserts(table, cols, rows, toTuple) {
 const existing1dRows = d1Query(`SELECT date FROM bars_1d WHERE symbol = ${sqlVal(symbol)} ORDER BY date ASC`);
 const existing1dSet = new Set(existing1dRows.map((r) => r.date));
 const range5m = d1Query(
-  `SELECT COUNT(*) AS cnt, MIN(ts) AS min_ts, MAX(ts) AS max_ts FROM bars_5m WHERE symbol = ${sqlVal(symbol)}`,
-)[0] ?? { cnt: 0, min_ts: null, max_ts: null };
+  `SELECT ts AS min_ts FROM bars_5m WHERE symbol = ${sqlVal(symbol)} ORDER BY ts LIMIT 1`,
+)[0] ?? { min_ts: null };
 
 const missing1d = bars1d
   .filter((b) => !existing1dSet.has(b.date))
@@ -151,8 +121,10 @@ try {
     let executedFiles = 0;
     for (let i = 0; i < allStmts.length; i += STMTS_PER_FILE) {
       const chunkFile = join(tmpDir, `chunk-${executedFiles}.sql`);
-      writeFileSync(chunkFile, allStmts.slice(i, i + STMTS_PER_FILE).join('\n') + '\n');
-      d1ExecuteFile(chunkFile);
+      const chunk = allStmts.slice(i, i + STMTS_PER_FILE);
+      writeFileSync(chunkFile, chunk.map((stmt) => stmt.sql).join('\n') + '\n');
+      // Table row plus the composite primary key index.
+      await apply(chunkFile, 2 * chunk.reduce((sum, stmt) => sum + stmt.rows, 0));
       executedFiles++;
       console.error(`[upload] chunk ${executedFiles}/${Math.ceil(allStmts.length / STMTS_PER_FILE)} applied`);
     }
@@ -167,7 +139,6 @@ try {
         symbol,
         maxRows,
         existing1dCount: existing1dRows.length,
-        existing5mCount: range5m.cnt ?? 0,
         prevMin5mUtc: min5mTs !== null ? new Date(min5mTs).toISOString() : null,
         uploaded1d: upload1d.length,
         uploaded5m: upload5m.length,
@@ -178,7 +149,8 @@ try {
             : null,
         remaining1dToUpload: Math.max(0, missing1d.length - upload1d.length),
         remaining5mToUpload,
-        estimatedDaysRemainingAt35k: Math.ceil(remaining5mToUpload / 35_000),
+        estimatedRowsWritten: 2 * (upload1d.length + upload5m.length),
+        remainingRuns: Math.ceil((remaining5mToUpload + missing1d.length - upload1d.length) / maxRows),
       },
       null,
       2,

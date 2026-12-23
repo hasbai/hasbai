@@ -143,6 +143,7 @@ export type TickTickerResult = {
   ok: boolean;
   skipped?: 'locked';
   bars5mFetched: number;
+  barRowsWritten: number;
   dailyFetched: number;
   signalsEmitted: number;
   signalsSent: number;
@@ -236,6 +237,7 @@ async function tickTicker(
       ok: true,
       skipped: 'locked',
       bars5mFetched: 0,
+      barRowsWritten: 0,
       dailyFetched: 0,
       signalsEmitted: 0,
       signalsSent: 0,
@@ -245,6 +247,7 @@ async function tickTicker(
   }
 
   let bars5mFetched = 0;
+  let barRowsWritten = 0;
   let dailyFetched = 0;
   let releasePollAt: number | undefined;
 
@@ -277,7 +280,7 @@ async function tickTicker(
         if (tailTs > maxIncoming5mTs) maxIncoming5mTs = tailTs;
       }
       const barsToWrite = filterBarsForUpsert(closed5m, latestBar5mTs, isOutageCatchup);
-      await upsertBars5m(db, symbol, barsToWrite);
+      barRowsWritten += await upsertBars5m(db, symbol, barsToWrite);
       bars5mFetched += closed5m.length;
       if (w.endDate < tomorrowUtc) {
         previousMetricsJson = await saveIntradayCatchupDate(
@@ -297,6 +300,7 @@ async function tickTicker(
         symbol,
         ok: true,
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: 0,
         signalsSent: 0,
@@ -318,7 +322,7 @@ async function tickTicker(
       ]);
       const dailyStart = computeDailyStartDate(now, hasDaily60 ? 60 : 0, latestDailyDate);
       const incoming1d = await fetchDailyEod(baseUrl, tiingoKey, symbol, dailyStart);
-      await upsertBars1d(db, symbol, incoming1d);
+      barRowsWritten += await upsertBars1d(db, symbol, incoming1d);
       dailyFetched = incoming1d.length;
       lastDailyFetchDate = todayUtc;
     }
@@ -384,6 +388,7 @@ async function tickTicker(
         symbol,
         ok: true,
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: 0,
         signalsSent,
@@ -498,6 +503,7 @@ async function tickTicker(
         ok: true,
         skipped: 'locked',
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: totalSignalsEmitted,
         signalsSent: 0,
@@ -513,6 +519,7 @@ async function tickTicker(
       symbol,
       ok: true,
       bars5mFetched,
+      barRowsWritten,
       dailyFetched,
       signalsEmitted: totalSignalsEmitted,
       signalsSent,
@@ -532,6 +539,7 @@ async function tickTicker(
       symbol,
       ok: false,
       bars5mFetched,
+      barRowsWritten,
       dailyFetched,
       signalsEmitted: 0,
       signalsSent: 0,

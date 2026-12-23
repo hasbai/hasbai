@@ -1,6 +1,7 @@
 // Local historical bar fetcher for trade-bot strategy research & backtesting.
 // Supports either Tiingo API (--source tiingo, requires local TIINGO_API_KEY)
 // or read-only remote D1 export (--source d1-remote).
+import { DEFAULT_BAR_LIMIT } from './d1-maintenance.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -86,7 +87,7 @@ function buildSummary({ symbol, source, outPath, startDate, endDate, bars5m, bar
   const estimatedBytes = bars5m.length * 110 + bars1d.length * 110 + Math.round(bars5m.length * 0.015) * 600;
   const estimatedD1SizeMb = Number((estimatedBytes / (1024 * 1024)).toFixed(2));
   const totalRows = bars5m.length + bars1d.length;
-  const recommendedD1UploadDays = Math.max(1, Math.ceil(totalRows / 35_000));
+  const estimatedUploadRuns = Math.ceil(totalRows / DEFAULT_BAR_LIMIT);
   return {
     ok: true,
     symbol,
@@ -99,7 +100,8 @@ function buildSummary({ symbol, source, outPath, startDate, endDate, bars5m, bar
     first5mUtc,
     last5mUtc,
     estimatedD1SizeMb,
-    recommendedD1UploadDays,
+    estimatedUploadRuns,
+    estimatedRowsWritten: 2 * totalRows,
   };
 }
 

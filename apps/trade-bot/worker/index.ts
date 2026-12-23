@@ -160,6 +160,7 @@ export default {
             symbol: r.symbol,
             ok: r.ok,
             bars5m: r.bars5mFetched,
+            barRowsWritten: r.barRowsWritten,
             daily: r.dailyFetched,
             emitted: r.signalsEmitted,
             sent: r.signalsSent,

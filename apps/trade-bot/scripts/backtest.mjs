@@ -319,20 +319,46 @@ function runStrategy(name, ctx, opts) {
     }
   };
 
-  for (let i = 0; i < bars5m.length; i++) {
-    const bar = bars5m[i];
-    if (bar.ts < startTs) {
-      while (m15Idx + 1 < bars15m.length && bars15m[m15Idx + 1].ts + 10 * 60_000 <= bar.ts) {
-        m15Idx++;
-        prevM15Dir = m15St.direction[m15Idx];
+  const advanceIndicators = (throughTs) => {
+    let m15ClosedNow = false;
+    let h1ClosedNow = false;
+    let m15FlippedAgainst = false;
+    let h1FlippedAgainst = false;
+
+    while (m15Idx + 1 < bars15m.length && bars15m[m15Idx + 1].ts + 10 * 60_000 <= throughTs) {
+      m15Idx++;
+      m15ClosedNow = true;
+      const newDir = m15St.direction[m15Idx];
+      if (pos && prevM15Dir !== 0 && newDir !== prevM15Dir && newDir === -pos.direction) {
+        m15FlippedAgainst = true;
       }
-      while (h1Idx + 1 < bars1h.length && bars1h[h1Idx + 1].ts + 55 * 60_000 <= bar.ts) {
-        h1Idx++;
-        prevH1Dir = h1St.direction[h1Idx];
-      }
-      continue;
+      prevM15Dir = newDir;
     }
+    while (h1Idx + 1 < bars1h.length && bars1h[h1Idx + 1].ts + 55 * 60_000 <= throughTs) {
+      h1Idx++;
+      h1ClosedNow = true;
+      const newDir = h1St.direction[h1Idx];
+      if (pos && prevH1Dir !== 0 && newDir !== prevH1Dir && newDir === -pos.direction) {
+        h1FlippedAgainst = true;
+      }
+      prevH1Dir = newDir;
+    }
+
+    if (!pendingExit) {
+      if (m15FlippedAgainst && opts.mode === 'st15m_or_st1h') {
+        pendingExit = { reason: 'ST15M_FLIP' };
+      } else if (h1FlippedAgainst && ['st15m_or_st1h', 'st1h', 'st1h_hard_sl'].includes(opts.mode)) {
+        pendingExit = { reason: 'ST1H_FLIP' };
+      }
+    }
+    return { m15ClosedNow, h1ClosedNow };
+  };
+
+  for (const bar of bars5m) {
+    if (bar.ts < startTs) continue;
     if (bar.ts > endTs) break;
+    // A missing final 5m slot can leave completed indicators between two available bars.
+    advanceIndicators(bar.ts - 5 * 60_000);
 
     const allBarSigs = signalsByBarTs.get(bar.ts) ?? [];
     // Signals from quiet/missing bar slots whose ts precedes bar.ts fill at THIS bar's open (first available open).
@@ -411,41 +437,10 @@ function runStrategy(name, ctx, opts) {
       }
     }
 
-    // Step 4: Advance completed 15m and 1H indicator pointers strictly at bar close
-    let m15ClosedNow = false;
-    let h1ClosedNow = false;
-    let m15FlippedAgainst = false;
-    let h1FlippedAgainst = false;
-
-    while (m15Idx + 1 < bars15m.length && bars15m[m15Idx + 1].ts + 10 * 60_000 <= bar.ts) {
-      m15Idx++;
-      m15ClosedNow = true;
-      const newDir = m15St.direction[m15Idx];
-      if (pos && prevM15Dir !== 0 && newDir !== prevM15Dir && newDir === -pos.direction) {
-        m15FlippedAgainst = true;
-      }
-      prevM15Dir = newDir;
-    }
-    while (h1Idx + 1 < bars1h.length && bars1h[h1Idx + 1].ts + 55 * 60_000 <= bar.ts) {
-      h1Idx++;
-      h1ClosedNow = true;
-      const newDir = h1St.direction[h1Idx];
-      if (pos && prevH1Dir !== 0 && newDir !== prevH1Dir && newDir === -pos.direction) {
-        h1FlippedAgainst = true;
-      }
-      prevH1Dir = newDir;
-    }
-
-    // Step 5: Evaluate indicator-based exits at bar close -> queue for next bar open
+    // Indicators closing with this bar are only tradable at the following open.
+    const { m15ClosedNow, h1ClosedNow } = advanceIndicators(bar.ts);
     if (pos && !closedIntraday) {
-      if (opts.mode === 'st15m_or_st1h') {
-        if (m15FlippedAgainst) pendingExit = { reason: 'ST15M_FLIP' };
-        else if (h1FlippedAgainst) pendingExit = { reason: 'ST1H_FLIP' };
-      } else if (opts.mode === 'st1h') {
-        if (h1FlippedAgainst) pendingExit = { reason: 'ST1H_FLIP' };
-      } else if (opts.mode === 'st1h_hard_sl') {
-        if (h1FlippedAgainst) pendingExit = { reason: 'ST1H_FLIP' };
-      } else if (opts.mode === 'hybrid') {
+      if (opts.mode === 'hybrid') {
         const oppExhaustion = closeSigs.some((s) =>
           pos.direction === 1 ? s.kind === 'EXHAUSTION_HIGH' : s.kind === 'EXHAUSTION_LOW',
         );
