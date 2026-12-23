@@ -1,4 +1,12 @@
-import { signedReturnPct, type MarketSignal, type TickerEvalState, type TickerMetricsSnapshot } from './signals';
+import type { MarketSession } from './session';
+import {
+  signedReturnPct,
+  type MarketSignal,
+  type SignalKind,
+  type SignalMetrics,
+  type TickerEvalState,
+  type TickerMetricsSnapshot,
+} from './signals';
 import type { Bar, DailyBar, QuoteSnapshot } from './tiingo';
 
 const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/;
@@ -34,6 +42,25 @@ type PendingSignalRow = {
   ret_24h_pct: number | null;
 };
 
+type UndeliveredSignalRow = {
+  id: number;
+  symbol: string;
+  ts: number;
+  kind: string;
+  direction: number;
+  session: string;
+  price: number;
+  reason: string;
+  details_json: string;
+  created_at: number;
+};
+
+export type StoredPendingSignal = {
+  id: number;
+  signal: MarketSignal;
+  createdAt: number;
+};
+
 export function parseJson<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -51,10 +78,10 @@ async function execBatched(db: D1Database, stmts: D1PreparedStatement[]): Promis
 
 export async function getEnabledTickers(db: D1Database, defaultTickersCsv: string): Promise<string[]> {
   const existing = await db
-    .prepare('SELECT symbol FROM tickers WHERE enabled = 1 ORDER BY symbol ASC')
-    .all<{ symbol: string }>();
+    .prepare('SELECT symbol, enabled FROM tickers ORDER BY symbol ASC')
+    .all<{ symbol: string; enabled: number }>();
   if (existing.results.length > 0) {
-    return existing.results.map((r) => r.symbol);
+    return existing.results.filter((r) => r.enabled === 1).map((r) => r.symbol);
   }
 
   const parsed = defaultTickersCsv
@@ -69,12 +96,24 @@ export async function getEnabledTickers(db: D1Database, defaultTickersCsv: strin
       db.prepare('INSERT OR IGNORE INTO tickers (symbol, enabled, created_at) VALUES (?, 1, ?)').bind(symbol, now),
     ),
   );
-  return defaults.sort();
+  const seeded = await db
+    .prepare('SELECT symbol FROM tickers WHERE enabled = 1 ORDER BY symbol ASC')
+    .all<{ symbol: string }>();
+  return seeded.results.map((r) => r.symbol);
 }
 
-export async function countBars5m(db: D1Database, symbol: string): Promise<number> {
-  const row = await db.prepare('SELECT COUNT(*) AS c FROM bars_5m WHERE symbol = ?').bind(symbol).first<{ c: number }>();
-  return row?.c ?? 0;
+export async function getBars5mStats(
+  db: D1Database,
+  symbol: string,
+): Promise<{ count: number; latestTs: number | null }> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS c, MAX(ts) AS max_ts FROM bars_5m WHERE symbol = ?')
+    .bind(symbol)
+    .first<{ c: number; max_ts: number | null }>();
+  return {
+    count: row?.c ?? 0,
+    latestTs: typeof row?.max_ts === 'number' ? row.max_ts : null,
+  };
 }
 
 export async function countBars1d(db: D1Database, symbol: string): Promise<number> {
@@ -124,7 +163,7 @@ export async function readTickerState(db: D1Database, symbol: string): Promise<T
   return await db.prepare('SELECT * FROM ticker_state WHERE symbol = ?').bind(symbol).first<TickerStateRow>();
 }
 
-export async function saveTickerState(
+export async function commitEvaluation(
   db: D1Database,
   params: {
     symbol: string;
@@ -134,28 +173,56 @@ export async function saveTickerState(
     snapshot: QuoteSnapshot | null;
     metrics: TickerMetricsSnapshot | null;
     previousMetricsJson: string | null;
+    signals: MarketSignal[];
+    initialDeliveryStatus: 'pending' | 'dry_run';
+    now: number;
   },
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR REPLACE INTO ticker_state (
-        symbol, last_5m_ts, last_15m_ts, last_1h_ts, last_1h_dir,
-        last_daily_fetch_date, last_poll_at, last_error, cooldowns_json, snapshot_json, metrics_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-    )
-    .bind(
-      params.symbol,
-      params.state.last5mTs,
-      params.state.last15mTs,
-      params.state.last1hTs,
-      params.state.last1hDir,
-      params.lastDailyFetchDate,
-      params.lastPollAt,
-      JSON.stringify(params.state.cooldowns),
-      params.snapshot ? JSON.stringify(params.snapshot) : null,
-      params.metrics ? JSON.stringify(params.metrics) : params.previousMetricsJson,
-    )
-    .run();
+  const stmts: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO ticker_state (
+          symbol, last_5m_ts, last_15m_ts, last_1h_ts, last_1h_dir,
+          last_daily_fetch_date, last_poll_at, last_error, cooldowns_json, snapshot_json, metrics_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+      )
+      .bind(
+        params.symbol,
+        params.state.last5mTs,
+        params.state.last15mTs,
+        params.state.last1hTs,
+        params.state.last1hDir,
+        params.lastDailyFetchDate,
+        params.lastPollAt,
+        JSON.stringify(params.state.cooldowns),
+        params.snapshot ? JSON.stringify(params.snapshot) : null,
+        params.metrics ? JSON.stringify(params.metrics) : params.previousMetricsJson,
+      ),
+  ];
+
+  const insertStmt = db.prepare(
+    `INSERT INTO signals (
+      symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, evaluated_24h, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+  );
+  for (const signal of params.signals) {
+    stmts.push(
+      insertStmt.bind(
+        signal.symbol,
+        signal.ts,
+        signal.kind,
+        signal.direction,
+        signal.session,
+        signal.price,
+        signal.reason,
+        JSON.stringify(signal.metrics),
+        params.initialDeliveryStatus,
+        params.now,
+      ),
+    );
+  }
+
+  await db.batch(stmts);
 }
 
 export async function recordTickerError(db: D1Database, symbol: string, now: number, safeError: string): Promise<void> {
@@ -171,31 +238,53 @@ export async function recordTickerError(db: D1Database, symbol: string, now: num
     .run();
 }
 
-export async function insertSignal(
-  db: D1Database,
-  signal: MarketSignal,
-  deliveryStatus: string,
-  now: number,
-): Promise<void> {
-  await db
+export async function listPendingSignals(db: D1Database, symbol: string): Promise<StoredPendingSignal[]> {
+  const res = await db
     .prepare(
-      `INSERT INTO signals (
-        symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, evaluated_24h, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      `SELECT id, symbol, ts, kind, direction, session, price, reason, details_json, created_at
+      FROM signals
+      WHERE symbol = ? AND delivery_status = 'pending'
+      ORDER BY id ASC
+      LIMIT 20`,
     )
-    .bind(
-      signal.symbol,
-      signal.ts,
-      signal.kind,
-      signal.direction,
-      signal.session,
-      signal.price,
-      signal.reason,
-      JSON.stringify(signal.metrics),
-      deliveryStatus,
-      now,
-    )
-    .run();
+    .bind(symbol)
+    .all<UndeliveredSignalRow>();
+
+  return res.results.map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    signal: {
+      symbol: row.symbol,
+      ts: row.ts,
+      kind: row.kind as SignalKind,
+      direction: row.direction === -1 ? -1 : 1,
+      session: row.session as MarketSession,
+      price: row.price,
+      reason: row.reason,
+      metrics: parseJson<SignalMetrics>(row.details_json, {
+        h1SuperTrendDir: 0,
+        h1SuperTrendLine: null,
+        h1Adx14: null,
+        h1Rsi14: null,
+        m15Vwap24: null,
+        m15Rsi14: null,
+        m15Rvol: null,
+        m5RetPct: 0,
+        m15RetPct: 0,
+        m5Rvol: null,
+        m5Volume: 0,
+        spreadBps: null,
+        dailyBias: 'UNKNOWN',
+        dailyEma20: null,
+        dailyEma50: null,
+        dailyNearLevel: null,
+      }),
+    },
+  }));
+}
+
+export async function updateSignalDeliveryStatus(db: D1Database, id: number, status: string): Promise<void> {
+  await db.prepare('UPDATE signals SET delivery_status = ? WHERE id = ?').bind(status, id).run();
 }
 
 function findFirstBarAtOrAfter(bars: Bar[], targetTs: number): Bar | null {
