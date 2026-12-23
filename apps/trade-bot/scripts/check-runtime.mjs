@@ -75,17 +75,21 @@ const dailyBars = Array.from({ length: 65 }, (_, i) => ({
 }));
 
 const telegramSent = [];
+const recordedPriceStartDates = [];
+let tiingoRequests = 0;
 
 const outbound = async (request) => {
   const url = new URL(request.url);
   const json = (val) => new Response(JSON.stringify(val), { headers: { 'Content-Type': 'application/json' } });
 
   if (url.hostname === 'api.tiingo.com') {
+    tiingoRequests++;
     assert.equal(request.headers.get('authorization'), 'Token fixture-tiingo-key');
     if (url.pathname.includes('/tiingo/daily/')) return json(dailyBars);
     if (url.pathname.endsWith('/prices')) {
       assert.equal(url.searchParams.get('afterHours'), 'true');
       assert.ok(url.searchParams.get('endDate'));
+      recordedPriceStartDates.push(url.searchParams.get('startDate'));
       return json(activeBars);
     }
     return json([
@@ -143,6 +147,11 @@ export default {
     if (url.pathname === '/__test/signals' && request.method === 'GET') {
       const rows = await env.DB.prepare('SELECT id, symbol, kind, direction, price, delivery_status, price_1h, ret_1h_pct, price_4h, ret_4h_pct, price_12h, ret_12h_pct, price_24h, ret_24h_pct, evaluated_24h FROM signals ORDER BY id ASC').all();
       return Response.json(rows.results);
+    }
+    if (url.pathname === '/__test/sql' && request.method === 'POST') {
+      const { sql, params = [] } = await request.json();
+      const res = await env.DB.prepare(sql).bind(...params).all();
+      return Response.json(res);
     }
     return worker.fetch(request, wrapped, ctx);
   },
@@ -247,7 +256,68 @@ try {
   const healthAfter = await (await runtime.dispatchFetch('https://trade-bot.test/health')).json();
   assert.equal(healthAfter.signalsTotal, countBefore);
 
-  console.log('workerd: D1 migration, Secrets Store .get(), bootstrap, signals, Telegram delivery, 24h outcome backfill, and restart dedupe passed');
+  // 6. Pending signal delivery recovery after atomic commitEvaluation
+  const nowMs = Date.now();
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sql: `INSERT INTO signals (symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, evaluated_24h, created_at)
+            VALUES ('QQQ', ?, 'TREND_BULL', 1, 'RTH', 655.5, '待投递恢复测试', '{}', 'pending', 0, ?)`,
+      params: [nowMs, nowMs],
+    }),
+  });
+  const pendingTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(pendingTick.ok, true);
+  assert.equal(pendingTick.results[0].signalsSent, 1);
+  assert.equal(telegramSent.length, countBefore + 1);
+  const afterPending = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const recovered = afterPending.find((s) => s.reason === undefined && s.price === 655.5 && s.kind === 'TREND_BULL');
+  assert.ok(recovered, 'expected recovered pending signal row');
+  assert.equal(recovered.delivery_status, 'sent');
+
+  // 7. Outage catch-up resumes from MAX(ts) - 1d even when >= 500 bars are persisted
+  const countCheck = await (await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: 'SELECT COUNT(*) AS c, MAX(ts) AS max_ts FROM bars_5m WHERE symbol = ?', params: ['QQQ'] }),
+  })).json();
+  assert.ok(countCheck.results[0].c >= 500, `expected >= 500 bars, got ${countCheck.results[0].c}`);
+  const shiftMs = 6 * 86_400_000;
+  const shiftedMaxTs = countCheck.results[0].max_ts - shiftMs;
+  const expectedResumeStart = new Date(shiftedMaxTs - 86_400_000).toISOString().slice(0, 10);
+  const defaultStart = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+  assert.ok(expectedResumeStart < defaultStart, 'expected shifted resume start earlier than 2-day default');
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: 'UPDATE bars_5m SET ts = ts - ? WHERE symbol = ?', params: [shiftMs, 'QQQ'] }),
+  });
+  recordedPriceStartDates.length = 0;
+  const catchupTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(catchupTick.ok, true);
+  assert.ok(recordedPriceStartDates.length >= 1);
+  assert.ok(
+    recordedPriceStartDates[0] <= expectedResumeStart,
+    `expected catch-up startDate ${recordedPriceStartDates[0]} <= ${expectedResumeStart}`,
+  );
+
+  // 8. Disabled watchlist is honored (no fallback to default QQQ)
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: "UPDATE tickers SET enabled = 0 WHERE symbol = 'QQQ'" }),
+  });
+  const disabledHealth = await (await runtime.dispatchFetch('https://trade-bot.test/health')).json();
+  assert.deepEqual(disabledHealth.watchlist, []);
+  const tiingoBeforeDisabled = tiingoRequests;
+  const disabledTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.deepEqual(disabledTick.skipped, 'no_enabled_tickers');
+  assert.equal(disabledTick.ok, true);
+  assert.deepEqual(disabledTick.results, []);
+  assert.equal(tiingoRequests, tiingoBeforeDisabled);
+
+  console.log('workerd: D1 migration, Secrets Store .get(), bootstrap, signals, Telegram delivery, 24h outcome backfill, restart dedupe, pending recovery, outage catch-up, and disabled watchlist passed');
 } finally {
   await runtime.dispose();
   rmSync(persist, { recursive: true, force: true });

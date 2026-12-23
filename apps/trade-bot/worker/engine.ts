@@ -4,22 +4,66 @@ import { isMarketOpen24x5, utcDateOffset } from './session';
 import { emptyEvalState, evaluateMarket, type TickerEvalState } from './signals';
 import {
   backfillSignalOutcomes,
+  commitEvaluation,
   countBars1d,
-  countBars5m,
+  getBars5mStats,
   getEnabledTickers,
-  insertSignal,
+  listPendingSignals,
   loadRecentBars1d,
   loadRecentBars5m,
   parseJson,
   readTickerState,
   recordTickerError,
-  saveTickerState,
+  updateSignalDeliveryStatus,
   upsertBars1d,
   upsertBars5m,
 } from './store';
 import { fetchDailyEod, fetchIntraday5m, fetchSnapshot, TiingoError, type QuoteSnapshot } from './tiingo';
 
-const LOOKBACK_5M_MS = 14 * 86_400_000;
+const DAY_MS = 86_400_000;
+const LOOKBACK_5M_MS = 14 * DAY_MS;
+const MAX_INTRADAY_WINDOW_DAYS = 20;
+const MAX_CATCHUP_WINDOWS_PER_TICK = 4;
+const PENDING_DELIVERY_TTL_MS = 6 * 3_600_000;
+
+export function buildIntraday5mWindows(
+  now: number,
+  prevCount5m: number,
+  latestBar5mTs: number | null,
+): Array<{ startDate: string; endDate: string }> {
+  const tomorrowUtc = utcDateOffset(now, 1);
+  const bootstrapStart = utcDateOffset(now, -14);
+  const defaultStart = utcDateOffset(now, -2);
+
+  let startDate: string;
+  if (prevCount5m < 500 || latestBar5mTs === null) {
+    startDate =
+      latestBar5mTs !== null && utcDateOffset(latestBar5mTs, -1) < bootstrapStart
+        ? utcDateOffset(latestBar5mTs, -1)
+        : bootstrapStart;
+  } else {
+    const resumeStart = utcDateOffset(latestBar5mTs, -1);
+    startDate = resumeStart < defaultStart ? resumeStart : defaultStart;
+  }
+
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${tomorrowUtc}T00:00:00Z`);
+  if (endMs <= startMs) {
+    return [{ startDate, endDate: tomorrowUtc }];
+  }
+
+  const windows: Array<{ startDate: string; endDate: string }> = [];
+  let cursorMs = startMs;
+  while (cursorMs < endMs && windows.length < MAX_CATCHUP_WINDOWS_PER_TICK) {
+    const nextMs = Math.min(cursorMs + MAX_INTRADAY_WINDOW_DAYS * DAY_MS, endMs);
+    windows.push({
+      startDate: utcDateOffset(cursorMs, 0),
+      endDate: utcDateOffset(nextMs, 0),
+    });
+    cursorMs = nextMs;
+  }
+  return windows;
+}
 
 export type TickTickerResult = {
   symbol: string;
@@ -35,7 +79,7 @@ export type TickTickerResult = {
 
 export type TickAllResult = {
   ok: boolean;
-  skipped?: 'market_closed' | 'missing_tiingo_key';
+  skipped?: 'market_closed' | 'missing_tiingo_key' | 'no_enabled_tickers';
   now: number;
   results: TickTickerResult[];
 };
@@ -57,6 +101,9 @@ export async function tickAll(
   const shouldNotify = opts?.notify !== false;
 
   const symbols = await getEnabledTickers(env.DB, env.DEFAULT_TICKERS || 'QQQ');
+  if (symbols.length === 0) {
+    return { ok: true, skipped: 'no_enabled_tickers', now, results: [] };
+  }
   const states = await Promise.all(symbols.map((sym) => readTickerState(env.DB, sym)));
   const allBootstrapped = states.every((s) => (s?.last_5m_ts ?? 0) > 0);
 
@@ -113,15 +160,31 @@ async function tickTicker(
   let dailyFetched = 0;
 
   try {
-    const [prevCount5m, prevCount1d] = await Promise.all([
-      countBars5m(db, symbol),
+    const [stats5m, prevCount1d] = await Promise.all([
+      getBars5mStats(db, symbol),
       countBars1d(db, symbol),
     ]);
 
-    const start5m = prevCount5m < 500 ? utcDateOffset(now, -14) : utcDateOffset(now, -2);
-    const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, start5m, tomorrowUtc);
-    await upsertBars5m(db, symbol, incoming5m);
-    bars5mFetched = incoming5m.length;
+    const windows = buildIntraday5mWindows(now, stats5m.count, stats5m.latestTs);
+    for (const w of windows) {
+      const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, w.startDate, w.endDate);
+      await upsertBars5m(db, symbol, incoming5m);
+      bars5mFetched += incoming5m.length;
+    }
+
+    // If an extreme outage exceeded the per-tick catch-up cap, wait for the next tick to finish filling gaps before advancing state.
+    if (windows[windows.length - 1].endDate < tomorrowUtc) {
+      return {
+        symbol,
+        ok: true,
+        bars5mFetched,
+        dailyFetched,
+        signalsEmitted: 0,
+        signalsSent: 0,
+        outcomesUpdated: 0,
+        bootstrapped: false,
+      };
+    }
 
     let lastDailyFetchDate = stateRow?.last_daily_fetch_date ?? null;
     if (prevCount1d < 60 || lastDailyFetchDate !== todayUtc) {
@@ -168,7 +231,7 @@ async function tickTicker(
       prevState: prevEvalState,
     });
 
-    await saveTickerState(db, {
+    await commitEvaluation(db, {
       symbol,
       state: nextState,
       lastDailyFetchDate,
@@ -176,18 +239,24 @@ async function tickTicker(
       snapshot,
       metrics,
       previousMetricsJson: stateRow?.metrics_json ?? null,
+      signals,
+      initialDeliveryStatus: shouldNotify ? 'pending' : 'dry_run',
+      now,
     });
 
     let signalsSent = 0;
-    for (const signal of signals) {
-      let deliveryStatus = 'dry_run';
-      if (shouldNotify) {
-        const text = formatSignalMessage(signal, displayTz);
+    if (shouldNotify) {
+      const pending = await listPendingSignals(db, symbol);
+      for (const item of pending) {
+        if (now - item.createdAt > PENDING_DELIVERY_TTL_MS) {
+          await updateSignalDeliveryStatus(db, item.id, 'expired');
+          continue;
+        }
+        const text = formatSignalMessage(item.signal, displayTz);
         const delivery = await sendTelegramAlert({ botToken: telegramToken, chatId: telegramChatId }, text);
-        deliveryStatus = delivery.status;
+        await updateSignalDeliveryStatus(db, item.id, delivery.status);
         if (delivery.ok) signalsSent++;
       }
-      await insertSignal(db, signal, deliveryStatus, now);
     }
 
     const outcomesUpdated = await backfillSignalOutcomes(db, symbol, bars5m);
