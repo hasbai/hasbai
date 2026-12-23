@@ -1,7 +1,7 @@
 // One-time historical signal backfill for trade-bot D1.
 // Bundles worker/signals.ts + worker/indicators.ts via esbuild (shipped with wrangler) so replay logic is 100% identical to production.
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { maintenanceDb } from './d1-maintenance.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,6 +17,7 @@ const args = process.argv.slice(2);
 const isRemote = args.includes('--remote');
 const isLocal = args.includes('--local');
 const isDryRun = args.includes('--dry-run');
+const replaceBackfill = args.includes('--replace-backfill');
 const persistIdx = args.indexOf('--persist-to');
 const persistDir = persistIdx >= 0 ? args[persistIdx + 1] : null;
 const symIdx = args.indexOf('--symbol');
@@ -31,37 +32,7 @@ if (isLocal && !persistDir) {
   process.exit(1);
 }
 
-const wranglerBaseArgs = isRemote
-  ? ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--remote']
-  : ['exec', 'wrangler', 'd1', 'execute', 'trade-bot', '--local', '--persist-to', persistDir];
-
-function d1Query(sql) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--json', '--command', sql], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-  const parsed = JSON.parse(res.stdout);
-  return parsed[0]?.results ?? [];
-}
-
-function d1ExecuteFile(filePath) {
-  const res = spawnSync('pnpm', [...wranglerBaseArgs, '--file', filePath], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-  });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`wrangler d1 execute --file failed (${res.status}): ${(res.stderr || res.stdout).slice(-1000)}`);
-  }
-}
+const { query: d1Query, apply } = await maintenanceDb(isRemote, persistDir);
 
 function sqlVal(value) {
   if (value === null || value === undefined) return 'NULL';
@@ -129,7 +100,7 @@ try {
       `SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ${sqlVal(symbol)} ORDER BY date ASC`,
     );
     const stateRow = d1Query(
-      `SELECT cooldowns_json FROM ticker_state WHERE symbol = ${sqlVal(symbol)}`,
+      `SELECT last_5m_ts, last_15m_ts, last_1h_ts, cooldowns_json FROM ticker_state WHERE symbol = ${sqlVal(symbol)}`,
     )[0];
 
     if (bars5m.length < 450) {
@@ -194,6 +165,17 @@ try {
 
     const byKind = {};
     const stmts = [];
+    // Include AUTOINCREMENT, the three non-partial indexes, and both possible state updates.
+    let estimatedRowsWritten = deduped.length * 5 + (stateRow ? 2 : 0);
+    if (replaceBackfill) {
+      const [{ n }] = d1Query(
+        `SELECT COUNT(*) AS n FROM signals WHERE symbol = ${sqlVal(symbol)} AND delivery_status = 'backfill'`,
+      );
+      estimatedRowsWritten += n * 4;
+      stmts.push(
+        `DELETE FROM signals WHERE symbol = ${sqlVal(symbol)} AND delivery_status = 'backfill';`,
+      );
+    }
     for (const sig of deduped) {
       byKind[sig.kind] = (byKind[sig.kind] ?? 0) + 1;
       const dir = sig.direction === -1 ? -1 : 1;
@@ -223,7 +205,7 @@ try {
       );
     }
 
-    // Merge newer cooldown timestamps atomically per key without overwriting concurrent live tick updates.
+    // Merge newer cooldown timestamps monotonically, and guard openPosition updates on an unchanged live cursor.
     if (stateRow) {
       const cooldownEntries = Object.entries(cursorState.cooldowns).filter(
         ([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === 'number' && Number.isFinite(v),
@@ -234,8 +216,22 @@ try {
           const path = `$.${k}`;
           expr = `json_set(${expr}, ${sqlVal(path)}, MAX(COALESCE(CAST(json_extract(${expr}, ${sqlVal(path)}) AS INTEGER), 0), ${sqlVal(Math.round(v))}))`;
         }
+        stmts.push(`UPDATE ticker_state SET cooldowns_json = ${expr} WHERE symbol = ${sqlVal(symbol)};`);
+      }
+      if (replaceBackfill) {
+        const openPosJson = cursorState.openPosition ? JSON.stringify(cursorState.openPosition) : null;
+        const baseMetrics = "COALESCE(NULLIF(metrics_json, ''), '{}')";
+        const metricsExpr = openPosJson
+          ? `json_set(${baseMetrics}, '$.openPosition', json(${sqlVal(openPosJson)}))`
+          : `json_set(${baseMetrics}, '$.openPosition', NULL)`;
+        const snap5 = Number(stateRow.last_5m_ts ?? 0);
+        const snap15 = Number(stateRow.last_15m_ts ?? 0);
+        const snap1h = Number(stateRow.last_1h_ts ?? 0);
+        // Only overwrite openPosition when no concurrent live tick has advanced the evaluation cursor.
         stmts.push(
-          `UPDATE ticker_state SET cooldowns_json = ${expr} WHERE symbol = ${sqlVal(symbol)};`,
+          `UPDATE ticker_state SET metrics_json = ${metricsExpr} ` +
+            `WHERE symbol = ${sqlVal(symbol)} AND last_5m_ts = ${sqlVal(snap5)} ` +
+            `AND last_15m_ts = ${sqlVal(snap15)} AND last_1h_ts = ${sqlVal(snap1h)};`,
         );
       }
     }
@@ -243,7 +239,7 @@ try {
     if (!isDryRun && stmts.length > 0) {
       const sqlFile = join(tmpDir, `backfill-${symbol}.sql`);
       writeFileSync(sqlFile, stmts.join('\n') + '\n');
-      d1ExecuteFile(sqlFile);
+      await apply(sqlFile, estimatedRowsWritten);
     }
 
     summary.push({
@@ -252,6 +248,9 @@ try {
       bars1d: bars1d.length,
       warmIdx,
       generated: deduped.length,
+      estimatedRowsWritten,
+      replaceBackfill,
+      openPosition: cursorState.openPosition ?? null,
       byKind,
       applied: !isDryRun,
     });

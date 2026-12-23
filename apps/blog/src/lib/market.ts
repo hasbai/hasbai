@@ -5,12 +5,14 @@ export type SignalKind =
   | "TREND_BEAR"
   | "ENTRY_LONG"
   | "ENTRY_SHORT"
+  | "EXIT_LONG"
+  | "EXIT_SHORT"
   | "ANOMALY_UP"
   | "ANOMALY_DOWN"
   | "EXHAUSTION_HIGH"
   | "EXHAUSTION_LOW";
 
-export type SignalCategory = "all" | "trend" | "entry" | "anomaly" | "exhaustion";
+export type SignalCategory = "all" | "trend" | "entry" | "exit" | "anomaly" | "exhaustion";
 
 export type ChartCandle = {
   time: number | string;
@@ -189,6 +191,24 @@ export const SIGNAL_META: Record<
     position: "aboveBar",
     shape: "arrowDown",
   },
+  EXIT_LONG: {
+    label: "平多",
+    short: "平多",
+    category: "exit",
+    color: "#0369a1",
+    darkColor: "#38bdf8",
+    position: "aboveBar",
+    shape: "square",
+  },
+  EXIT_SHORT: {
+    label: "平空",
+    short: "平空",
+    category: "exit",
+    color: "#0369a1",
+    darkColor: "#38bdf8",
+    position: "belowBar",
+    shape: "square",
+  },
   ANOMALY_UP: {
     label: "异动↑",
     short: "异动↑",
@@ -227,9 +247,23 @@ export const SIGNAL_META: Record<
   },
 };
 
-export function matchesSignalCategory(kind: SignalKind, category: SignalCategory): boolean {
+export function getSignalMeta(kind: string) {
+  return (
+    SIGNAL_META[kind as SignalKind] ?? {
+      label: kind,
+      short: kind,
+      category: "all" as const,
+      color: "#71717a",
+      darkColor: "#a1a1aa",
+      position: "aboveBar" as const,
+      shape: "circle" as const,
+    }
+  );
+}
+
+export function matchesSignalCategory(kind: SignalKind | string, category: SignalCategory): boolean {
   if (category === "all") return true;
-  return SIGNAL_META[kind]?.category === category;
+  return SIGNAL_META[kind as SignalKind]?.category === category;
 }
 
 export function formatPrice(value: number | null | undefined, digits = 2): string {
@@ -243,15 +277,182 @@ export function formatPct(value: number | null | undefined, digits = 2): string 
   return `${sign}${value.toFixed(digits)}%`;
 }
 
-export function formatMarketTime(tsMs: number | null | undefined, locale: string): string {
+export const MARKET_TIMEFRAMES: ReadonlyArray<{ id: Timeframe; label: string; days: number }> = [
+  { id: "5m", label: "5m", days: 3 },
+  { id: "15m", label: "15m", days: 7 },
+  { id: "1h", label: "1H", days: 14 },
+  { id: "1d", label: "1D", days: 120 },
+];
+
+export const MARKET_PREFS_STORAGE_KEY = "hasbai:market:prefs:v1";
+
+export type MarketPrefs = {
+  symbol: string | null;
+  tf: Timeframe;
+  showSuperTrend: boolean;
+  showVwap: boolean;
+  showLevels: boolean;
+  showSignals: boolean;
+  signalCategory: SignalCategory;
+};
+
+export const DEFAULT_MARKET_PREFS: MarketPrefs = {
+  symbol: null,
+  tf: "15m",
+  showSuperTrend: true,
+  showVwap: true,
+  showLevels: true,
+  showSignals: true,
+  signalCategory: "all",
+};
+
+const VALID_TIMEFRAMES = new Set<Timeframe>(["5m", "15m", "1h", "1d"]);
+const VALID_CATEGORIES = new Set<SignalCategory>(["all", "trend", "entry", "exit", "anomaly", "exhaustion"]);
+const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/;
+
+type StorageLike = Pick<Storage, "getItem" | "setItem">;
+
+function getDefaultStorage(): StorageLike | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readMarketPrefs(storage: StorageLike | null = getDefaultStorage()): MarketPrefs {
+  if (!storage) return { ...DEFAULT_MARKET_PREFS };
+  try {
+    const raw = storage.getItem(MARKET_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_MARKET_PREFS };
+    const parsed = JSON.parse(raw) as Partial<Record<keyof MarketPrefs, unknown>> | null;
+    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_MARKET_PREFS };
+
+    const rawSym = typeof parsed.symbol === "string" ? parsed.symbol.trim().toUpperCase() : "";
+    const symbol = SYMBOL_RE.test(rawSym) ? rawSym : null;
+    const tf =
+      typeof parsed.tf === "string" && VALID_TIMEFRAMES.has(parsed.tf as Timeframe)
+        ? (parsed.tf as Timeframe)
+        : DEFAULT_MARKET_PREFS.tf;
+    const signalCategory =
+      typeof parsed.signalCategory === "string" &&
+      VALID_CATEGORIES.has(parsed.signalCategory as SignalCategory)
+        ? (parsed.signalCategory as SignalCategory)
+        : DEFAULT_MARKET_PREFS.signalCategory;
+
+    return {
+      symbol,
+      tf,
+      showSuperTrend:
+        typeof parsed.showSuperTrend === "boolean"
+          ? parsed.showSuperTrend
+          : DEFAULT_MARKET_PREFS.showSuperTrend,
+      showVwap:
+        typeof parsed.showVwap === "boolean" ? parsed.showVwap : DEFAULT_MARKET_PREFS.showVwap,
+      showLevels:
+        typeof parsed.showLevels === "boolean" ? parsed.showLevels : DEFAULT_MARKET_PREFS.showLevels,
+      showSignals:
+        typeof parsed.showSignals === "boolean"
+          ? parsed.showSignals
+          : DEFAULT_MARKET_PREFS.showSignals,
+      signalCategory,
+    };
+  } catch {
+    return { ...DEFAULT_MARKET_PREFS };
+  }
+}
+
+export function writeMarketPrefs(
+  prefs: MarketPrefs,
+  storage: StorageLike | null = getDefaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(MARKET_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+export type ChartTimeValue = number | string | { year: number; month: number; day: number };
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function extractDateTimeParts(unixSec: number, timeZone?: string) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    ...(timeZone ? { timeZone } : {}),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = formatter.formatToParts(new Date(unixSec * 1000));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour"),
+    minute: get("minute"),
+  };
+}
+
+function formatDateParts(year: string | number, month: string | number, day: string | number, tickMarkType: number): string {
+  const y = String(year);
+  const m = pad2(Number(month));
+  const d = pad2(Number(day));
+  if (tickMarkType === 0) return y;
+  if (tickMarkType === 1) return `${y}-${m}`;
+  return `${m}-${d}`;
+}
+
+export function formatChartCrosshairTime(time: ChartTimeValue, timeZone?: string): string {
+  if (typeof time === "string") return time;
+  if (typeof time === "object" && time !== null) {
+    return `${time.year}-${pad2(time.month)}-${pad2(time.day)}`;
+  }
+  const { month, day, hour, minute } = extractDateTimeParts(time, timeZone);
+  return `${month}-${day} ${hour}:${minute}`;
+}
+
+export function formatChartTickMark(
+  time: ChartTimeValue,
+  tickMarkType: number,
+  timeZone?: string,
+): string {
+  if (typeof time === "object" && time !== null) {
+    return formatDateParts(time.year, time.month, time.day, tickMarkType);
+  }
+  if (typeof time === "string") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(time);
+    if (!match) return time;
+    return formatDateParts(match[1], match[2], match[3], tickMarkType);
+  }
+  const { year, month, day, hour, minute } = extractDateTimeParts(time, timeZone);
+  if (hour === "00" && minute === "00") return `${month}-${day}`;
+  if (tickMarkType === 0) return `${year}-${month}-${day}`;
+  if (tickMarkType === 1) return `${month}-${day}`;
+  if (tickMarkType === 2) return `${month}-${day} ${hour}:${minute}`;
+  return `${hour}:${minute}`;
+}
+
+export function formatMarketTime(
+  tsMs: number | null | undefined,
+  locale: string,
+  timeZone?: string,
+): string {
   if (!tsMs || !Number.isFinite(tsMs)) return "—";
   return new Date(tsMs).toLocaleString(locale, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Shanghai",
+    hourCycle: "h23",
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 

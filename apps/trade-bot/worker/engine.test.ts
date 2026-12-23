@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildIntraday5mWindows, computeDailyStartDate, filterBarsForUpsert } from './engine';
+import {
+  buildIntraday5mWindows,
+  computeDailyStartDate,
+  filterBarsForUpsert,
+  filterClosedBars5m,
+  hasPendingQuietBucketClosure,
+} from './engine';
 import { utcDateOffset } from './session';
 
 const DAY_MS = 86_400_000;
@@ -91,6 +97,38 @@ describe('filterBarsForUpsert', () => {
     const bars = [mk(latest - 60 * 60_000), mk(latest)];
     expect(filterBarsForUpsert(bars, latest, true)).toHaveLength(2);
     expect(filterBarsForUpsert(bars, null, false)).toHaveLength(2);
+  });
+});
+
+describe('filterClosedBars5m', () => {
+  const mk = (ts: number) => ({ ts, open: 1, high: 2, low: 0.5, close: 1.5, volume: 100 });
+
+  it('drops in-progress 5m bars and keeps only fully closed bars', () => {
+    const now = Date.parse('2026-12-23T08:55:08Z');
+    const prevClosed = Date.parse('2026-12-23T08:45:00Z');
+    const justClosed = Date.parse('2026-12-23T08:50:00Z');
+    const forming = Date.parse('2026-12-23T08:55:00Z');
+    const filtered = filterClosedBars5m([mk(prevClosed), mk(justClosed), mk(forming)], now);
+    expect(filtered.map((b) => b.ts)).toEqual([prevClosed, justClosed]);
+  });
+});
+
+describe('hasPendingQuietBucketClosure', () => {
+  it('returns true only when an unprocessed 15m/1H bucket just closed within 10 minutes', () => {
+    const b0950 = Date.parse('2026-12-23T09:50:00Z');
+    const b0945 = Date.parse('2026-12-23T09:45:00Z');
+    const b0930 = Date.parse('2026-12-23T09:30:00Z');
+    const b0800 = Date.parse('2026-12-23T08:00:00Z');
+    const b0900 = Date.parse('2026-12-23T09:00:00Z');
+
+    // Before 10:00: 09:45/09:00 buckets are still open.
+    expect(hasPendingQuietBucketClosure(b0950, b0930, b0800, Date.parse('2026-12-23T09:59:59Z'))).toBe(false);
+    // At 10:00:08: 09:45 (15m) and 09:00 (1H) just closed -> must bypass idle guard.
+    expect(hasPendingQuietBucketClosure(b0950, b0930, b0800, Date.parse('2026-12-23T10:00:08Z'))).toBe(true);
+    // Already processed both buckets -> stay idle.
+    expect(hasPendingQuietBucketClosure(b0950, b0945, b0900, Date.parse('2026-12-23T10:00:08Z'))).toBe(false);
+    // Stale >10m later -> do not force-close historical bucket.
+    expect(hasPendingQuietBucketClosure(b0950, b0930, b0800, Date.parse('2026-12-23T10:15:00Z'))).toBe(false);
   });
 });
 

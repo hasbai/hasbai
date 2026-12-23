@@ -25,6 +25,7 @@ worker-configuration.d.ts
 worker-env.d.ts
 
 .local-tavern/
+.local-trade-bot/
 __pycache__/
 *.pyc
 

@@ -90,6 +90,35 @@ export function buildIntraday5mWindows(
   return windows;
 }
 
+export function filterClosedBars5m(bars: Bar[], now: number): Bar[] {
+  return bars.filter((b) => b.ts + 5 * 60_000 <= now);
+}
+
+/**
+ * Checks whether a trailing 15m or 1H bucket containing `last5mTs` just closed by wall clock (<10m ago)
+ * without a final 5m bar arriving, so the idle-tick guard lets evaluateMarket finalize it on time.
+ */
+export function hasPendingQuietBucketClosure(
+  last5mTs: number,
+  last15mTs: number,
+  last1hTs: number,
+  now: number,
+): boolean {
+  if (last5mTs <= 0) return false;
+  const checks: Array<[number, number]> = [
+    [15 * 60_000, last15mTs],
+    [60 * 60_000, last1hTs],
+  ];
+  for (const [bucketMs, lastCompletedTs] of checks) {
+    const bucketStart = Math.floor(last5mTs / bucketMs) * bucketMs;
+    const bucketClose = bucketStart + bucketMs;
+    if (bucketStart > lastCompletedTs && now >= bucketClose && now - bucketClose < 10 * 60_000) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function filterBarsForUpsert(
   bars: Bar[],
   latestBar5mTs: number | null,
@@ -114,6 +143,7 @@ export type TickTickerResult = {
   ok: boolean;
   skipped?: 'locked';
   bars5mFetched: number;
+  barRowsWritten: number;
   dailyFetched: number;
   signalsEmitted: number;
   signalsSent: number;
@@ -207,6 +237,7 @@ async function tickTicker(
       ok: true,
       skipped: 'locked',
       bars5mFetched: 0,
+      barRowsWritten: 0,
       dailyFetched: 0,
       signalsEmitted: 0,
       signalsSent: 0,
@@ -216,6 +247,7 @@ async function tickTicker(
   }
 
   let bars5mFetched = 0;
+  let barRowsWritten = 0;
   let dailyFetched = 0;
   let releasePollAt: number | undefined;
 
@@ -241,13 +273,15 @@ async function tickTicker(
     let maxIncoming5mTs = 0;
     for (const w of windows) {
       const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, w.startDate, w.endDate);
-      if (incoming5m.length > 0) {
-        const tailTs = incoming5m[incoming5m.length - 1].ts;
+      // Only persist and evaluate fully closed 5m bars (bar.ts + 5m <= now) so live matches backtest.
+      const closed5m = filterClosedBars5m(incoming5m, now);
+      if (closed5m.length > 0) {
+        const tailTs = closed5m[closed5m.length - 1].ts;
         if (tailTs > maxIncoming5mTs) maxIncoming5mTs = tailTs;
       }
-      const barsToWrite = filterBarsForUpsert(incoming5m, latestBar5mTs, isOutageCatchup);
-      await upsertBars5m(db, symbol, barsToWrite);
-      bars5mFetched += incoming5m.length;
+      const barsToWrite = filterBarsForUpsert(closed5m, latestBar5mTs, isOutageCatchup);
+      barRowsWritten += await upsertBars5m(db, symbol, barsToWrite);
+      bars5mFetched += closed5m.length;
       if (w.endDate < tomorrowUtc) {
         previousMetricsJson = await saveIntradayCatchupDate(
           db,
@@ -266,6 +300,7 @@ async function tickTicker(
         symbol,
         ok: true,
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: 0,
         signalsSent: 0,
@@ -287,7 +322,7 @@ async function tickTicker(
       ]);
       const dailyStart = computeDailyStartDate(now, hasDaily60 ? 60 : 0, latestDailyDate);
       const incoming1d = await fetchDailyEod(baseUrl, tiingoKey, symbol, dailyStart);
-      await upsertBars1d(db, symbol, incoming1d);
+      barRowsWritten += await upsertBars1d(db, symbol, incoming1d);
       dailyFetched = incoming1d.length;
       lastDailyFetchDate = todayUtc;
     }
@@ -301,6 +336,7 @@ async function tickTicker(
           cooldowns: parseJson<Record<string, number>>(stateRow.cooldowns_json, {}),
           st1h: prevMetrics?.st1h,
           st15m: prevMetrics?.st15m,
+          openPosition: prevMetrics?.openPosition ?? null,
         }
       : emptyEvalState();
 
@@ -338,14 +374,21 @@ async function tickTicker(
       return sent;
     };
 
-    // Short-circuit idle ticks when no new 5m bar arrived and daily bars were not refreshed.
-    if (!bootstrapped && latestKnown5mTs <= cursorState.last5mTs && dailyFetched === 0) {
+    // Short-circuit idle ticks when no new 5m bar arrived, no daily bars refreshed, and no quiet bucket just closed.
+    const pendingQuietClose = hasPendingQuietBucketClosure(
+      cursorState.last5mTs,
+      cursorState.last15mTs,
+      cursorState.last1hTs,
+      now,
+    );
+    if (!bootstrapped && latestKnown5mTs <= cursorState.last5mTs && dailyFetched === 0 && !pendingQuietClose) {
       const signalsSent = await flushPendingAlerts();
       releasePollAt = now;
       return {
         symbol,
         ok: true,
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: 0,
         signalsSent,
@@ -374,13 +417,14 @@ async function tickTicker(
     let leaseLost = false;
 
     if (bootstrapped) {
-      const bars5m = await loadRecentBars5m(db, symbol, now - BOOTSTRAP_LOOKBACK_5M_MS);
+      const bars5m = filterClosedBars5m(await loadRecentBars5m(db, symbol, now - BOOTSTRAP_LOOKBACK_5M_MS), now);
       const { signals, nextState, metrics } = evaluateMarket({
         symbol,
         bars5m,
         bars1d,
         snapshot,
         prevState: cursorState,
+        asOfTs: now,
       });
       const committed = await commitEvaluation(db, {
         symbol,
@@ -416,12 +460,14 @@ async function tickTicker(
           }
         }
 
+        const evalBars = isFinalChunk ? filterClosedBars5m(chunkBars, now) : chunkBars;
         const { signals, nextState, metrics } = evaluateMarket({
           symbol,
-          bars5m: chunkBars,
+          bars5m: evalBars,
           bars1d,
           snapshot,
           prevState: cursorState,
+          asOfTs: isFinalChunk ? now : undefined,
         });
         const committed = await commitEvaluation(db, {
           symbol,
@@ -457,6 +503,7 @@ async function tickTicker(
         ok: true,
         skipped: 'locked',
         bars5mFetched,
+        barRowsWritten,
         dailyFetched,
         signalsEmitted: totalSignalsEmitted,
         signalsSent: 0,
@@ -472,6 +519,7 @@ async function tickTicker(
       symbol,
       ok: true,
       bars5mFetched,
+      barRowsWritten,
       dailyFetched,
       signalsEmitted: totalSignalsEmitted,
       signalsSent,
@@ -491,6 +539,7 @@ async function tickTicker(
       symbol,
       ok: false,
       bars5mFetched,
+      barRowsWritten,
       dailyFetched,
       signalsEmitted: 0,
       signalsSent: 0,

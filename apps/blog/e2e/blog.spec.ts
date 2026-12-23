@@ -549,6 +549,18 @@ test('market page renders TradingView chart, signal markers, filters and dark th
   await expect(page).toHaveScreenshot('market-dark.png', { fullPage: true });
   await page.getByRole('button', { name: '切换浅色' }).click();
 
+  // Verify user selections persist across reload
+  await page.getByRole('tab', { name: '1H', exact: true }).click();
+  await page.getByRole('button', { name: '关键位', exact: true }).click();
+  await page.getByRole('tab', { name: '趋势', exact: true }).click();
+  await expect(page.getByRole('button', { name: '关键位', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('[data-chart-ready="true"]')).toBeVisible();
+  await expect(page.getByRole('tab', { name: '1H', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: '关键位', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('tab', { name: '趋势', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.evaluate(() => window.localStorage.removeItem('hasbai:market:prefs:v1'));
+
   // Verify errors use the unified Notifications component instead of an inline Notice box
   await page.route('**/api/market/overview', (route) =>
     route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '行情数据暂时不可用' }) }),

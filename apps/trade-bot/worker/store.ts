@@ -78,10 +78,13 @@ export function parseJson<T>(raw: string | null, fallback: T): T {
   }
 }
 
-async function execBatched(db: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
+async function execBatched(db: D1Database, stmts: D1PreparedStatement[]): Promise<number> {
+  let rowsWritten = 0;
   for (let i = 0; i < stmts.length; i += BATCH_CHUNK_SIZE) {
-    await db.batch(stmts.slice(i, i + BATCH_CHUNK_SIZE));
+    const results = await db.batch(stmts.slice(i, i + BATCH_CHUNK_SIZE));
+    for (const result of results) rowsWritten += result.meta.rows_written;
   }
+  return rowsWritten;
 }
 
 export async function getEnabledTickers(db: D1Database, defaultTickersCsv: string): Promise<string[]> {
@@ -142,8 +145,8 @@ export async function hasBootstrapBars1d(db: D1Database, symbol: string, minCoun
   return row?.ok === 1;
 }
 
-export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]): Promise<void> {
-  if (bars.length === 0) return;
+export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]): Promise<number> {
+  if (bars.length === 0) return 0;
   const stmt = db.prepare(
     `INSERT INTO bars_5m (symbol, ts, open, high, low, close, volume)
      VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -156,14 +159,14 @@ export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]):
      WHERE open != excluded.open OR high != excluded.high OR low != excluded.low
        OR close != excluded.close OR volume != excluded.volume`,
   );
-  await execBatched(
+  return execBatched(
     db,
     bars.map((b) => stmt.bind(symbol, b.ts, b.open, b.high, b.low, b.close, b.volume)),
   );
 }
 
-export async function upsertBars1d(db: D1Database, symbol: string, bars: DailyBar[]): Promise<void> {
-  if (bars.length === 0) return;
+export async function upsertBars1d(db: D1Database, symbol: string, bars: DailyBar[]): Promise<number> {
+  if (bars.length === 0) return 0;
   const stmt = db.prepare(
     `INSERT INTO bars_1d (symbol, date, open, high, low, close, volume)
      VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -176,7 +179,7 @@ export async function upsertBars1d(db: D1Database, symbol: string, bars: DailyBa
      WHERE open != excluded.open OR high != excluded.high OR low != excluded.low
        OR close != excluded.close OR volume != excluded.volume`,
   );
-  await execBatched(
+  return execBatched(
     db,
     bars.map((b) => stmt.bind(symbol, b.date, b.open, b.high, b.low, b.close, b.volume)),
   );

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { ui, links } from "$lib/i18n";
   import { site } from "$lib/content";
   import { Button } from "@hasbai/ui/button";
@@ -14,18 +15,20 @@
   } from "@lucide/svelte";
   import MarketChart from "$lib/components/MarketChart.svelte";
   import {
-    SIGNAL_META,
+    MARKET_TIMEFRAMES,
     biasTextKey,
     formatMarketTime,
     formatPct,
     formatPrice,
+    getSignalMeta,
     matchesSignalCategory,
+    readMarketPrefs,
     sessionTextKey,
+    writeMarketPrefs,
     type MarketChartResponse,
     type MarketOverviewResponse,
     type MarketSignal,
     type SignalCategory,
-    type SignalKind,
     type Timeframe,
   } from "$lib/market";
 
@@ -51,6 +54,9 @@
   let requestSeq = 0;
   let activeController: AbortController | null = null;
   let syncedData: typeof data | null = null;
+  let prefsHydrated = $state(false);
+  let clientTimeZone = $state<string | undefined>(undefined);
+  const activeTimeZone = $derived(clientTimeZone ?? "Asia/Shanghai");
 
   $effect(() => {
     if (data !== syncedData) {
@@ -58,9 +64,58 @@
       overview = data.overview;
       chart = data.chart;
       loadError = data.error;
-      const first = data.overview?.watchlist?.[0];
-      if (first) selectedSymbol = first;
+      const watchlist = data.overview?.watchlist ?? [];
+      if (!prefsHydrated) {
+        if (data.initialSymbol && (watchlist.length === 0 || watchlist.includes(data.initialSymbol))) {
+          selectedSymbol = data.initialSymbol;
+        } else if (watchlist[0]) {
+          selectedSymbol = watchlist[0];
+        }
+        if (data.initialTf) {
+          tf = data.initialTf;
+        }
+      } else if (watchlist.length > 0 && !watchlist.includes(selectedSymbol)) {
+        selectedSymbol = watchlist[0];
+      }
     }
+  });
+
+  onMount(() => {
+    try {
+      clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+      clientTimeZone = undefined;
+    }
+    const prefs = readMarketPrefs();
+    showSuperTrend = prefs.showSuperTrend;
+    showVwap = prefs.showVwap;
+    showLevels = prefs.showLevels;
+    showSignals = prefs.showSignals;
+    signalCategory = prefs.signalCategory;
+    tf = prefs.tf;
+    const watchlist = overview?.watchlist ?? [];
+    const nextSymbol =
+      prefs.symbol && (watchlist.length === 0 || watchlist.includes(prefs.symbol))
+        ? prefs.symbol
+        : (selectedSymbol || watchlist[0] || "QQQ");
+    selectedSymbol = nextSymbol;
+    prefsHydrated = true;
+    if (overview && (chart?.symbol !== nextSymbol || chart?.tf !== prefs.tf)) {
+      void fetchChart(nextSymbol, prefs.tf);
+    }
+  });
+
+  $effect(() => {
+    if (!prefsHydrated || typeof window === "undefined") return;
+    writeMarketPrefs({
+      symbol: selectedSymbol,
+      tf,
+      showSuperTrend,
+      showVwap,
+      showLevels,
+      showSignals,
+      signalCategory,
+    });
   });
 
   $effect(() => {
@@ -82,17 +137,13 @@
     (activeTicker?.signalStats ?? []).filter((s) => s.evaluated > 0),
   );
 
-  const timeframes: Array<{ id: Timeframe; label: string; days: number }> = [
-    { id: "5m", label: "5m", days: 3 },
-    { id: "15m", label: "15m", days: 7 },
-    { id: "1h", label: "1H", days: 14 },
-    { id: "1d", label: "1D", days: 120 },
-  ];
+  const timeframes = MARKET_TIMEFRAMES;
 
   const categories: Array<{ id: SignalCategory; label: string }> = [
     { id: "all", label: "全部" },
     { id: "trend", label: "趋势" },
     { id: "entry", label: "入场" },
+    { id: "exit", label: "平仓" },
     { id: "anomaly", label: "异动" },
     { id: "exhaustion", label: "衰竭" },
   ];
@@ -198,10 +249,8 @@
   }
 
   function statColors(kind: string) {
-    const meta = SIGNAL_META[kind as SignalKind];
-    return meta
-      ? { color: meta.color, dark: meta.darkColor, label: meta.label }
-      : { color: "#71717a", dark: "#a1a1aa", label: kind };
+    const meta = getSignalMeta(kind);
+    return { color: meta.color, dark: meta.darkColor, label: meta.label };
   }
 </script>
 
@@ -224,7 +273,7 @@
 
     <div class="head-right">
       {#if activeTicker?.lastPollAt}
-        <span class="updated-at">{t("更新于")} {formatMarketTime(activeTicker.lastPollAt, data.locale)}</span>
+        <span class="updated-at">{t("更新于")} {formatMarketTime(activeTicker.lastPollAt, data.locale, activeTimeZone)}</span>
       {/if}
       <Button
         variant="outline"
@@ -413,10 +462,10 @@
           <Crosshair size={14} class="focus-icon" aria-hidden="true" />
           <span
             class="kind-tag"
-            style:--tag-color={SIGNAL_META[focusedSignal.kind].color}
-            style:--tag-dark={SIGNAL_META[focusedSignal.kind].darkColor}
-          >{t(SIGNAL_META[focusedSignal.kind].label)}</span>
-          <span class="mono">{formatMarketTime(focusedSignal.ts, data.locale)}</span>
+            style:--tag-color={getSignalMeta(focusedSignal.kind).color}
+            style:--tag-dark={getSignalMeta(focusedSignal.kind).darkColor}
+          >{t(getSignalMeta(focusedSignal.kind).label)}</span>
+          <span class="mono">{formatMarketTime(focusedSignal.ts, data.locale, activeTimeZone)}</span>
           <span class="mono focus-price">@{formatPrice(focusedSignal.price)}</span>
           <span class="focus-reason">{focusedSignal.reason}</span>
         </div>
@@ -556,13 +605,13 @@
                   }
                 }}
               >
-                <td class="cell-time mono">{formatMarketTime(sig.ts, data.locale)}</td>
+                <td class="cell-time mono">{formatMarketTime(sig.ts, data.locale, activeTimeZone)}</td>
                 <td class="cell-kind">
                   <span
                     class="kind-tag"
-                    style:--tag-color={SIGNAL_META[sig.kind].color}
-                    style:--tag-dark={SIGNAL_META[sig.kind].darkColor}
-                  >{t(SIGNAL_META[sig.kind].label)}</span>
+                    style:--tag-color={getSignalMeta(sig.kind).color}
+                    style:--tag-dark={getSignalMeta(sig.kind).darkColor}
+                  >{t(getSignalMeta(sig.kind).label)}</span>
                 </td>
                 <td class="cell-session muted">{t(sessionTextKey(sig.session))}</td>
                 <td class="cell-price num mono">{formatPrice(sig.price)}</td>

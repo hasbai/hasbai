@@ -1,5 +1,6 @@
 // Disposable workerd: real D1 database, Secrets Store binding contract, mocked Tiingo + Telegram, outcome backfill & restart dedupe.
 import assert from 'node:assert/strict';
+import { accountWrites, reserveWrites } from './d1-maintenance.mjs';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -218,6 +219,25 @@ const applySchema = async () => {
 try {
   await applySchema();
 
+  // The account total includes other databases. A stale analytics result must not let
+  // two uploads spend the same allowance, and missing analytics must fail closed.
+  const db = await runtime.getD1Database('DB');
+  const query = async (sql) => (await db.prepare(sql).all()).results;
+  const day = new Date().toISOString().slice(0, 10);
+  const used = accountWrites({ data: { viewer: { accounts: [
+    { d1AnalyticsAdaptiveGroups: [{ sum: { rowsWritten: 71_900 } }] },
+  ] } } });
+  assert.throws(() => accountWrites({ errors: [{ message: 'access denied' }] }), /Cannot verify/);
+  assert.throws(() => accountWrites({ data: { viewer: { accounts: [] } } }), /Cannot verify/);
+  await assert.rejects(reserveWrites(query, day, used, 33_000), /exceeds/);
+  assert.equal((await query("SELECT name FROM sqlite_master WHERE name='maintenance_budget'")).length, 0);
+  const competing = await Promise.allSettled([reserveWrites(query, day, used, 5000), reserveWrites(query, day, used, 5000)]);
+  assert.equal(competing.filter((r) => r.status === 'fulfilled').length, 1);
+  await assert.rejects(reserveWrites(query, day, used, 5000), /already reserved/);
+  await query("UPDATE maintenance_budget SET day = '2000-01-01'");
+  await reserveWrites(query, day, 0, 33_000);
+  await assert.rejects(reserveWrites(query, '2000-01-01', 0, 1), /UTC day changed/);
+
   // 1. Public health check returns 200; unknown/admin paths return 404 (no ADMIN_TOKEN)
   const health = await runtime.dispatchFetch('https://trade-bot.test/health');
   assert.equal(health.status, 200);
@@ -233,6 +253,19 @@ try {
   assert.equal(boot.ok, true);
   assert.equal(boot.results[0].bootstrapped, true);
   assert.equal(boot.results[0].signalsEmitted, 0);
+  // The table and composite primary key each cost one write. Replaying the same outage
+  // window must be free, and a single OHLCV revision must update just the table row.
+  assert.equal(boot.results[0].barRowsWritten, 2 * (phase1Bars.length + dailyBars.length));
+  const replayBars = async () => {
+    const tick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+    assert.equal(tick.ok, true);
+    return tick.results[0].barRowsWritten;
+  };
+  assert.equal(await replayBars(), 0);
+  activeBars = [...phase1Bars.slice(0, -1), { ...lastPhase1, volume: lastPhase1.volume + 1 }];
+  assert.equal(await replayBars(), 1);
+  activeBars = phase1Bars;
+  assert.equal(await replayBars(), 1);
   assert.equal(telegramSent.length, 0);
 
   // 3. Phase 2 bars emit 5m anomaly + 1H trend flip and send Telegram messages
@@ -240,6 +273,7 @@ try {
     activeBars = [...phase1Bars, ...phase2Extra.slice(0, i)];
     const step = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
     assert.equal(step.ok, true);
+    assert.equal(step.results[0].barRowsWritten, 2);
   }
   assert.ok(telegramSent.length >= 2, `expected anomaly + trend flip, got ${telegramSent.length}`);
   const combined = telegramSent.map((m) => m.text).join('\n');
@@ -481,7 +515,7 @@ try {
   assert.deepEqual(disabledTick.results, []);
   assert.equal(tiingoRequests, tiingoBeforeDisabled);
 
-  console.log('workerd: migrations 0001+0002, Secrets Store .get(), bootstrap, signals, Telegram delivery/429 retry, 24h outcome backfill, restart dedupe, pending recovery, outage catch-up, lease serialization, >14d chunked replay, and disabled watchlist passed');
+  console.log('workerd: migrations, D1 write budget and bar costs, Secrets Store .get(), bootstrap, signals, Telegram delivery/429 retry, 24h outcome backfill, restart dedupe, pending recovery, outage catch-up, lease serialization, >14d chunked replay, and disabled watchlist passed');
 } finally {
   await runtime.dispose();
   rmSync(persist, { recursive: true, force: true });
