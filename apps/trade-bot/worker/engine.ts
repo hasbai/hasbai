@@ -90,6 +90,10 @@ export function buildIntraday5mWindows(
   return windows;
 }
 
+export function filterClosedBars5m(bars: Bar[], now: number): Bar[] {
+  return bars.filter((b) => b.ts + 5 * 60_000 <= now);
+}
+
 export function filterBarsForUpsert(
   bars: Bar[],
   latestBar5mTs: number | null,
@@ -241,13 +245,15 @@ async function tickTicker(
     let maxIncoming5mTs = 0;
     for (const w of windows) {
       const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, w.startDate, w.endDate);
-      if (incoming5m.length > 0) {
-        const tailTs = incoming5m[incoming5m.length - 1].ts;
+      // Only persist and evaluate fully closed 5m bars (bar.ts + 5m <= now) so live matches backtest.
+      const closed5m = filterClosedBars5m(incoming5m, now);
+      if (closed5m.length > 0) {
+        const tailTs = closed5m[closed5m.length - 1].ts;
         if (tailTs > maxIncoming5mTs) maxIncoming5mTs = tailTs;
       }
-      const barsToWrite = filterBarsForUpsert(incoming5m, latestBar5mTs, isOutageCatchup);
+      const barsToWrite = filterBarsForUpsert(closed5m, latestBar5mTs, isOutageCatchup);
       await upsertBars5m(db, symbol, barsToWrite);
-      bars5mFetched += incoming5m.length;
+      bars5mFetched += closed5m.length;
       if (w.endDate < tomorrowUtc) {
         previousMetricsJson = await saveIntradayCatchupDate(
           db,
@@ -301,6 +307,7 @@ async function tickTicker(
           cooldowns: parseJson<Record<string, number>>(stateRow.cooldowns_json, {}),
           st1h: prevMetrics?.st1h,
           st15m: prevMetrics?.st15m,
+          openPosition: prevMetrics?.openPosition ?? null,
         }
       : emptyEvalState();
 
@@ -374,13 +381,14 @@ async function tickTicker(
     let leaseLost = false;
 
     if (bootstrapped) {
-      const bars5m = await loadRecentBars5m(db, symbol, now - BOOTSTRAP_LOOKBACK_5M_MS);
+      const bars5m = filterClosedBars5m(await loadRecentBars5m(db, symbol, now - BOOTSTRAP_LOOKBACK_5M_MS), now);
       const { signals, nextState, metrics } = evaluateMarket({
         symbol,
         bars5m,
         bars1d,
         snapshot,
         prevState: cursorState,
+        asOfTs: now,
       });
       const committed = await commitEvaluation(db, {
         symbol,
@@ -416,12 +424,14 @@ async function tickTicker(
           }
         }
 
+        const evalBars = isFinalChunk ? filterClosedBars5m(chunkBars, now) : chunkBars;
         const { signals, nextState, metrics } = evaluateMarket({
           symbol,
-          bars5m: chunkBars,
+          bars5m: evalBars,
           bars1d,
           snapshot,
           prevState: cursorState,
+          asOfTs: isFinalChunk ? now : undefined,
         });
         const committed = await commitEvaluation(db, {
           symbol,

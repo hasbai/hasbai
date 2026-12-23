@@ -10,7 +10,7 @@ import {
   superTrend,
   type SuperTrendSeed,
 } from './indicators';
-import { classifySession, getEtClock, getEtDate, type MarketSession } from './session';
+import { classifySession, getEtDate, type MarketSession } from './session';
 import type { Bar, DailyBar, QuoteSnapshot } from './tiingo';
 
 export type SignalKind =
@@ -18,10 +18,19 @@ export type SignalKind =
   | 'TREND_BEAR'
   | 'ENTRY_LONG'
   | 'ENTRY_SHORT'
+  | 'EXIT_LONG'
+  | 'EXIT_SHORT'
   | 'ANOMALY_UP'
   | 'ANOMALY_DOWN'
   | 'EXHAUSTION_HIGH'
   | 'EXHAUSTION_LOW';
+
+export type TrackedPosition = {
+  direction: 1 | -1;
+  entryTs: number;
+  entryPrice: number;
+  entryKind: 'TREND_BULL' | 'TREND_BEAR' | 'ENTRY_LONG' | 'ENTRY_SHORT';
+};
 
 export type DailyBias = 'BULL' | 'BEAR' | 'MIXED' | 'UNKNOWN';
 
@@ -33,6 +42,7 @@ export type TickerEvalState = {
   cooldowns: Record<string, number>;
   st1h?: SuperTrendSeed;
   st15m?: SuperTrendSeed;
+  openPosition?: TrackedPosition | null;
 };
 
 export type TickerMetricsSnapshot = {
@@ -75,6 +85,7 @@ export type TickerMetricsSnapshot = {
   spreadBps: number | null;
   st1h?: SuperTrendSeed;
   st15m?: SuperTrendSeed;
+  openPosition?: TrackedPosition | null;
   intradayCatchupDate?: string;
 };
 
@@ -121,6 +132,7 @@ export const emptyEvalState = (): TickerEvalState => ({
   last1hTs: 0,
   last1hDir: 0,
   cooldowns: {},
+  openPosition: null,
 });
 
 export function round(val: number, digits = 2): number {
@@ -232,8 +244,8 @@ function contiguous15mReturnPct(bars5m: Bar[], idx: number): number | null {
 
 function buildDailyContextAsOf(price: number, bars1d: DailyBar[], asOfTs: number): TickerMetricsSnapshot['daily'] {
   const etDate = getEtDate(asOfTs);
-  const { minutesOfDay } = getEtClock(asOfTs);
-  const causalDaily = bars1d.filter((d) => d.date < etDate || (d.date === etDate && minutesOfDay >= 16 * 60));
+  // Strict zero-lookahead: never consume same-day EOD daily bars before the next ET trading day.
+  const causalDaily = bars1d.filter((d) => d.date < etDate);
   return buildDailyContext(price, causalDaily);
 }
 
@@ -243,16 +255,17 @@ export function evaluateMarket(params: {
   bars1d: DailyBar[];
   snapshot: QuoteSnapshot | null;
   prevState: TickerEvalState;
+  asOfTs?: number;
 }): { signals: MarketSignal[]; nextState: TickerEvalState; metrics: TickerMetricsSnapshot | null } {
-  const { symbol, bars5m, bars1d, snapshot, prevState } = params;
+  const { symbol, bars5m, bars1d, snapshot, prevState, asOfTs } = params;
   if (bars5m.length < 60) {
     return { signals: [], nextState: prevState, metrics: null };
   }
 
   const latest5m = bars5m[bars5m.length - 1];
   const session = classifySession(latest5m.ts);
-  const { completedBars: bars15m } = resampleBars(bars5m, 15);
-  const { completedBars: bars1h } = resampleBars(bars5m, 60);
+  const { completedBars: bars15m } = resampleBars(bars5m, 15, asOfTs);
+  const { completedBars: bars1h } = resampleBars(bars5m, 60, asOfTs);
 
   if (bars15m.length < 25 || bars1h.length < 15) {
     return { signals: [], nextState: prevState, metrics: null };
@@ -344,6 +357,7 @@ export function evaluateMarket(params: {
     spreadBps,
     st1h: nextSt1h,
     st15m: nextSt15m,
+    openPosition: prevState.openPosition ?? null,
   };
 
   const nextCooldowns: Record<string, number> = { ...prevState.cooldowns };
@@ -355,6 +369,7 @@ export function evaluateMarket(params: {
     cooldowns: nextCooldowns,
     st1h: nextSt1h,
     st15m: nextSt15m,
+    openPosition: prevState.openPosition ?? null,
   };
 
   // Bootstrap silently so first run never spams historical alerts.
@@ -410,60 +425,125 @@ export function evaluateMarket(params: {
 
   const signals: MarketSignal[] = [];
 
-  // L2: evaluate every unprocessed completed 1H bar chronologically (store ts + 55min for forward return alignment)
-  let running1hDir: -1 | 0 | 1 = prevState.last1hDir;
+  // Process unprocessed 1H and 15m completed-bar events in strict chronological order.
+  // 1H hour-close events carry priority 0 so flips/exits run before 15m events at the same timestamp.
+  type BarEvent = { kind: 'h1' | 'm15'; idx: number; fireTs: number; priority: 0 | 1 };
+  const events: BarEvent[] = [];
   for (let k = 0; k < bars1h.length; k++) {
-    const bar1h = bars1h[k];
-    if (bar1h.ts <= prevState.last1hTs) continue;
-    const dir = h1St.direction[k];
-    if (running1hDir !== 0 && dir !== running1hDir) {
-      const fire1hTs = bar1h.ts + 55 * 60_000;
-      const m15Idx = findLatestIndexAtOrBefore(bars15m, fire1hTs, 10 * 60_000);
-      const m5Idx = findLatestIndexAtOrBefore(bars5m, fire1hTs, 0);
-      signals.push({
-        symbol,
-        ts: fire1hTs,
-        kind: dir === 1 ? 'TREND_BULL' : 'TREND_BEAR',
-        direction: dir,
-        session: classifySession(bar1h.ts),
-        price: round(bar1h.close),
-        reason:
-          dir === 1
-            ? `1H SuperTrend(10,3) 翻多，突破防守位 ${round(h1St.line[k])}`
-            : `1H SuperTrend(10,3) 翻空，跌破防守位 ${round(h1St.line[k])}`,
-        metrics: buildSignalMetricsAt(k, m15Idx, m5Idx, bar1h.close, fire1hTs, 65 * 60_000),
-      });
-    }
-    running1hDir = dir;
+    if (bars1h[k].ts <= prevState.last1hTs) continue;
+    events.push({ kind: 'h1', idx: k, fireTs: bars1h[k].ts + 55 * 60_000, priority: 0 });
   }
-
-  // L3: evaluate every unprocessed completed 15m bar chronologically
   for (let j = 1; j < bars15m.length; j++) {
+    if (bars15m[j].ts <= prevState.last15mTs) continue;
+    events.push({ kind: 'm15', idx: j, fireTs: bars15m[j].ts + 10 * 60_000, priority: 1 });
+  }
+  events.sort((a, b) => a.fireTs - b.fireTs || a.priority - b.priority);
+
+  let running1hDir: -1 | 0 | 1 = prevState.last1hDir;
+  let runningPos: TrackedPosition | null = prevState.openPosition ? { ...prevState.openPosition } : null;
+
+  for (const ev of events) {
+    if (ev.kind === 'h1') {
+      const k = ev.idx;
+      const bar1h = bars1h[k];
+      const fire1hTs = ev.fireTs;
+      const dir = h1St.direction[k];
+      if (running1hDir !== 0 && dir !== running1hDir) {
+        const m15Idx = findLatestIndexAtOrBefore(bars15m, fire1hTs, 10 * 60_000);
+        const m5Idx = findLatestIndexAtOrBefore(bars5m, fire1hTs, 0);
+        const sigMetrics = buildSignalMetricsAt(k, m15Idx, m5Idx, bar1h.close, fire1hTs, 65 * 60_000);
+        const sess1h = classifySession(bar1h.ts);
+
+        // 1) Emit EXIT signal first when an open position opposes the new 1H SuperTrend direction.
+        if (runningPos && dir === -runningPos.direction) {
+          const pnlPct = signedReturnPct(runningPos.entryPrice, bar1h.close, runningPos.direction);
+          const pnlText = `${pnlPct >= 0 ? '+' : ''}${pnlPct}%`;
+          signals.push({
+            symbol,
+            ts: fire1hTs,
+            kind: runningPos.direction === 1 ? 'EXIT_LONG' : 'EXIT_SHORT',
+            direction: runningPos.direction === 1 ? -1 : 1,
+            session: sess1h,
+            price: round(bar1h.close),
+            reason: `1H SuperTrend(10,3) 翻${dir === 1 ? '多' : '空'}，平${runningPos.direction === 1 ? '多' : '空'}离场（${round(runningPos.entryPrice)} → ${round(bar1h.close)}，${pnlText}）`,
+            metrics: sigMetrics,
+          });
+          runningPos = null;
+        }
+
+        // 2) Require 1H EMA50 confirmation for new TREND_BULL / TREND_BEAR entries (when warmup allows).
+        const hasEma50 = k >= 49;
+        const ema50Val = hasEma50 ? h1Ema50[k] : null;
+        const ema50Confirmed = !hasEma50 || ema50Val === null
+          ? true
+          : dir === 1
+            ? bar1h.close > ema50Val
+            : bar1h.close < ema50Val;
+        if (ema50Confirmed) {
+          const reason = hasEma50 && ema50Val !== null
+            ? dir === 1
+              ? `1H SuperTrend(10,3) 翻多且站上 EMA50(${round(ema50Val)})，防守位 ${round(h1St.line[k])}`
+              : `1H SuperTrend(10,3) 翻空且跌破 EMA50(${round(ema50Val)})，防守位 ${round(h1St.line[k])}`
+            : dir === 1
+              ? `1H SuperTrend(10,3) 翻多，突破防守位 ${round(h1St.line[k])}`
+              : `1H SuperTrend(10,3) 翻空，跌破防守位 ${round(h1St.line[k])}`;
+          const kind: 'TREND_BULL' | 'TREND_BEAR' = dir === 1 ? 'TREND_BULL' : 'TREND_BEAR';
+          signals.push({
+            symbol,
+            ts: fire1hTs,
+            kind,
+            direction: dir,
+            session: sess1h,
+            price: round(bar1h.close),
+            reason,
+            metrics: sigMetrics,
+          });
+          runningPos = {
+            direction: dir,
+            entryTs: fire1hTs,
+            entryPrice: bar1h.close,
+            entryKind: kind,
+          };
+        }
+      }
+      running1hDir = dir;
+      continue;
+    }
+
+    // L3: completed 15m bar event
+    const j = ev.idx;
     const bar15 = bars15m[j];
-    if (bar15.ts <= prevState.last15mTs) continue;
-    const fire15mTs = bar15.ts + 10 * 60_000;
+    const fire15mTs = ev.fireTs;
     const spread15 = spreadForBar(fire15mTs, 20 * 60_000);
     const spreadOk15m = spread15 === null || spread15 <= 0.002;
     const h1Idx = findLatestIndexAtOrBefore(bars1h, fire15mTs, 55 * 60_000);
     const m5Idx = findLatestIndexAtOrBefore(bars5m, fire15mTs, 0);
     const causal1hDir: -1 | 0 | 1 = h1Idx >= 0 ? h1St.direction[h1Idx] : prevState.last1hDir;
+    const h1EmaConfirmed = h1Idx >= 49
+      ? causal1hDir === 1
+        ? bars1h[h1Idx].close > h1Ema50[h1Idx]
+        : causal1hDir === -1
+          ? bars1h[h1Idx].close < h1Ema50[h1Idx]
+          : false
+      : true;
     const sess15 = classifySession(bar15.ts);
     const rvol15 = m15MedVol[j] > 0 ? bar15.volume / m15MedVol[j] : null;
-    const wasSqueeze = m15Sq.slice(Math.max(0, j - 4), j).some(Boolean) && !m15Sq[j];
     const st15Flip = m15St.direction[j] !== m15St.direction[j - 1];
     const currRsi15 = m15Rsi[j];
     const currVwap24 = m15Vwap[j];
 
-    if (spreadOk15m && bar15.volume >= 100) {
+    // Optimized 15m entry: skip OVERNIGHT, drop negative-edge BB/KC squeeze trigger,
+    // require 15m SuperTrend flip aligned with 1H SuperTrend + 1H EMA50 + 24h VWAP + RSI.
+    if (spreadOk15m && bar15.volume >= 100 && sess15 !== 'OVERNIGHT' && h1EmaConfirmed) {
       if (
         causal1hDir === 1 &&
         bar15.close > currVwap24 &&
         currRsi15 >= 45 &&
         currRsi15 <= 70 &&
-        ((st15Flip && m15St.direction[j] === 1) || (wasSqueeze && bar15.close > bar15.open)) &&
+        st15Flip &&
+        m15St.direction[j] === 1 &&
         canFire(nextCooldowns, 'ENTRY_LONG', fire15mTs, COOLDOWN_MS.ENTRY)
       ) {
-        const trigger = wasSqueeze ? 'BB/KC 挤压释放' : '15m SuperTrend 翻多';
         signals.push({
           symbol,
           ts: fire15mTs,
@@ -471,19 +551,27 @@ export function evaluateMarket(params: {
           direction: 1,
           session: sess15,
           price: round(bar15.close),
-          reason: `${trigger}，顺 1H 多头且站上 24h VWAP(${round(currVwap24)})`,
+          reason: `15m SuperTrend 翻多，顺 1H 多头/EMA50 且站上 24h VWAP(${round(currVwap24)})`,
           metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.ENTRY_LONG = fire15mTs;
+        if (!runningPos) {
+          runningPos = {
+            direction: 1,
+            entryTs: fire15mTs,
+            entryPrice: bar15.close,
+            entryKind: 'ENTRY_LONG',
+          };
+        }
       } else if (
         causal1hDir === -1 &&
         bar15.close < currVwap24 &&
         currRsi15 >= 30 &&
         currRsi15 <= 55 &&
-        ((st15Flip && m15St.direction[j] === -1) || (wasSqueeze && bar15.close < bar15.open)) &&
+        st15Flip &&
+        m15St.direction[j] === -1 &&
         canFire(nextCooldowns, 'ENTRY_SHORT', fire15mTs, COOLDOWN_MS.ENTRY)
       ) {
-        const trigger = wasSqueeze ? 'BB/KC 挤压释放' : '15m SuperTrend 翻空';
         signals.push({
           symbol,
           ts: fire15mTs,
@@ -491,10 +579,18 @@ export function evaluateMarket(params: {
           direction: -1,
           session: sess15,
           price: round(bar15.close),
-          reason: `${trigger}，顺 1H 空头且跌破 24h VWAP(${round(currVwap24)})`,
+          reason: `15m SuperTrend 翻空，顺 1H 空头/EMA50 且跌破 24h VWAP(${round(currVwap24)})`,
           metrics: buildSignalMetricsAt(h1Idx, j, m5Idx, bar15.close, fire15mTs, 20 * 60_000),
         });
         nextCooldowns.ENTRY_SHORT = fire15mTs;
+        if (!runningPos) {
+          runningPos = {
+            direction: -1,
+            entryTs: fire15mTs,
+            entryPrice: bar15.close,
+            entryKind: 'ENTRY_SHORT',
+          };
+        }
       }
     }
 
@@ -527,6 +623,9 @@ export function evaluateMarket(params: {
       }
     }
   }
+
+  nextState.openPosition = runningPos;
+  metrics.openPosition = runningPos;
 
   // L4: evaluate every unprocessed 5m bar chronologically for flash impulse anomalies
   for (let m = 0; m < bars5m.length; m++) {

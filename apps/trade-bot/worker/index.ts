@@ -142,7 +142,15 @@ export default {
   },
 
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    const work = tickAll(env)
+    const BAR_SETTLE_DELAY_MS = 8_000;
+    const msIntoBucket = Date.now() % 300_000;
+    const settleWaitMs = msIntoBucket < BAR_SETTLE_DELAY_MS ? BAR_SETTLE_DELAY_MS - msIntoBucket : 0;
+
+    const work = (settleWaitMs > 0
+      ? new Promise<void>((resolve) => setTimeout(resolve, settleWaitMs))
+      : Promise.resolve()
+    )
+      .then(() => tickAll(env))
       .then((res) => {
         console.info({
           event: 'trade_bot_tick',

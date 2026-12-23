@@ -2,11 +2,14 @@
   import { onMount } from "svelte";
   import { ui } from "$lib/i18n";
   import {
-    SIGNAL_META,
+    formatChartCrosshairTime,
+    formatChartTickMark,
     formatPct,
     formatPrice,
+    getSignalMeta,
     type ChartCandle,
     type ChartOverlayPoint,
+    type ChartTimeValue,
     type DailyLevels,
     type MarketSignal,
     type Timeframe,
@@ -124,7 +127,7 @@
         horzLines: { color: p.grid },
       },
       rightPriceScale: { borderColor: p.border },
-      timeScale: { borderColor: p.border },
+      timeScale: { borderColor: p.border, timeVisible: tf !== "1d", secondsVisible: false },
     });
     candleSeries.applyOptions({
       upColor: p.up,
@@ -250,7 +253,7 @@
                 : String(a.barTime).localeCompare(String(b.barTime));
             })
             .map((sig) => {
-              const meta = SIGNAL_META[sig.kind];
+              const meta = getSignalMeta(sig.kind);
               const isFocused = focusedSignal?.id === sig.id;
               return {
                 time: sig.barTime as Time,
@@ -340,6 +343,9 @@
         crosshair: {
           mode: lc.CrosshairMode.Normal,
         },
+        localization: {
+          timeFormatter: (time: Time) => formatChartCrosshairTime(time as ChartTimeValue),
+        },
         rightPriceScale: {
           borderColor: p.border,
           scaleMargins: { top: 0.1, bottom: 0.22 },
@@ -350,6 +356,8 @@
           secondsVisible: false,
           rightOffset: 4,
           fixLeftEdge: true,
+          tickMarkFormatter: (time: Time, tickMarkType: number) =>
+            formatChartTickMark(time as ChartTimeValue, tickMarkType),
         },
         kineticScroll: { touch: false, mouse: false },
       });
@@ -479,8 +487,8 @@
       {#if hoveredSignals.length > 0}
         <span class="hover-sigs">
           {#each hoveredSignals as sig (sig.id)}
-            <span class="sig-pill" style:--sig-color={dark ? SIGNAL_META[sig.kind].darkColor : SIGNAL_META[sig.kind].color}>
-              {t(SIGNAL_META[sig.kind].label)}
+            <span class="sig-pill" style:--sig-color={dark ? getSignalMeta(sig.kind).darkColor : getSignalMeta(sig.kind).color}>
+              {t(getSignalMeta(sig.kind).label)}
             </span>
           {/each}
         </span>

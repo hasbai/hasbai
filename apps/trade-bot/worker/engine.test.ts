@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIntraday5mWindows, computeDailyStartDate, filterBarsForUpsert } from './engine';
+import { buildIntraday5mWindows, computeDailyStartDate, filterBarsForUpsert, filterClosedBars5m } from './engine';
 import { utcDateOffset } from './session';
 
 const DAY_MS = 86_400_000;
@@ -91,6 +91,19 @@ describe('filterBarsForUpsert', () => {
     const bars = [mk(latest - 60 * 60_000), mk(latest)];
     expect(filterBarsForUpsert(bars, latest, true)).toHaveLength(2);
     expect(filterBarsForUpsert(bars, null, false)).toHaveLength(2);
+  });
+});
+
+describe('filterClosedBars5m', () => {
+  const mk = (ts: number) => ({ ts, open: 1, high: 2, low: 0.5, close: 1.5, volume: 100 });
+
+  it('drops in-progress 5m bars and keeps only fully closed bars', () => {
+    const now = Date.parse('2026-12-23T08:55:08Z');
+    const prevClosed = Date.parse('2026-12-23T08:45:00Z');
+    const justClosed = Date.parse('2026-12-23T08:50:00Z');
+    const forming = Date.parse('2026-12-23T08:55:00Z');
+    const filtered = filterClosedBars5m([mk(prevClosed), mk(justClosed), mk(forming)], now);
+    expect(filtered.map((b) => b.ts)).toEqual([prevClosed, justClosed]);
   });
 });
 

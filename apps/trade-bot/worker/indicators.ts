@@ -6,6 +6,7 @@ type Ohlc = Pick<Bar, 'high' | 'low' | 'close'>;
 export function resampleBars(
   bars5m: Bar[],
   minutes: 15 | 60 | 240,
+  asOfTs?: number,
 ): { bars: Bar[]; completedBars: Bar[] } {
   if (bars5m.length === 0) return { bars: [], completedBars: [] };
   const bucketMs = minutes * 60_000;
@@ -35,7 +36,11 @@ export function resampleBars(
   const latest5mTs = bars5m[bars5m.length - 1].ts;
   const completedBars = bars.filter((bar, idx) => {
     if (idx < bars.length - 1) return true;
-    return latest5mTs >= bar.ts + (minutes - 5) * 60_000;
+    if (latest5mTs >= bar.ts + (minutes - 5) * 60_000) return true;
+    // Close a quiet trailing bucket via wall-clock asOfTs only right after its boundary (< 10m)
+    // so historical catch-ups and tests never finalize stale partial buckets prematurely.
+    const bucketCloseTs = bar.ts + minutes * 60_000;
+    return asOfTs !== undefined && asOfTs >= bucketCloseTs && asOfTs - bucketCloseTs < 10 * 60_000;
   });
   return { bars, completedBars };
 }

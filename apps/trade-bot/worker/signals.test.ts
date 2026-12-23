@@ -485,4 +485,155 @@ describe('evaluateMarket signal engine', () => {
     });
     expect(slid.nextState.last1hDir).toBe(-1);
   });
+
+  it('strictly excludes same-day EOD daily bar even after 16:00 ET', () => {
+    const dailyThrough17: DailyBar[] = Array.from({ length: 30 }, (_, i) => {
+      const date = new Date(Date.parse('2026-11-18T00:00:00Z') + i * 86_400_000).toISOString().slice(0, 10);
+      return { date, open: 100, high: 102, low: 98, close: 100, volume: 10_000_000 };
+    });
+    const dailyWithSameDay: DailyBar[] = [
+      ...dailyThrough17,
+      { date: '2026-12-18', open: 150, high: 160, low: 145, close: 158, volume: 10_000_000 },
+    ];
+    // 2026-12-18 22:00 UTC = 17:00 EST (after regular close, still same ET date)
+    const bars5m = buildSeries('2026-12-17T21:05:00Z', 300, (i) => 100 + Math.sin(i / 5) * 0.05, () => 2500);
+    const lastTs = bars5m[bars5m.length - 1].ts;
+    expect(new Date(lastTs).toISOString()).toBe('2026-12-18T22:00:00.000Z');
+
+    const withoutSameDay = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m,
+      bars1d: dailyThrough17,
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    const withSameDay = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m,
+      bars1d: dailyWithSameDay,
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    expect(withSameDay.metrics?.daily.ema20).toBe(withoutSameDay.metrics?.daily.ema20);
+    expect(withSameDay.metrics?.daily.prevHigh).toBe(withoutSameDay.metrics?.daily.prevHigh);
+  });
+
+  it('emits EXIT_LONG on bearish 1H SuperTrend flip and tracks openPosition state', () => {
+    const startMs = Date.parse('2026-12-10T00:00:00Z');
+    const bars: Bar[] = [];
+    // 60h steady uptrend (enough for 1H EMA50 warmup), then sharp drop below EMA50 at once
+    for (let h = 0; h < 66; h++) {
+      const base = h < 60 ? 100 + h * 0.4 : 112 - (h - 60) * 2.5;
+      for (let step = 0; step < 12; step++) {
+        bars.push({
+          ts: startMs + (h * 12 + step) * 5 * 60_000,
+          open: base,
+          high: base + 0.15,
+          low: base - 0.15,
+          close: base,
+          volume: 3000,
+        });
+      }
+    }
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: bars.slice(0, 60 * 12),
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    expect(boot.nextState.last1hDir).toBe(1);
+
+    const withOpenPos = {
+      ...boot.nextState,
+      openPosition: {
+        direction: 1 as const,
+        entryTs: bars[59 * 12].ts,
+        entryPrice: 120,
+        entryKind: 'TREND_BULL' as const,
+      },
+    };
+    // Case A: flip while STILL above EMA50 -> EXIT_LONG to flat (no premature TREND_BEAR)
+    const gentleBars: Bar[] = [...bars.slice(0, 60 * 12)];
+    for (let h = 60; h < 66; h++) {
+      const base = 119;
+      for (let step = 0; step < 12; step++) {
+        gentleBars.push({
+          ts: startMs + (h * 12 + step) * 5 * 60_000,
+          open: base,
+          high: base + 0.15,
+          low: base - 0.15,
+          close: base,
+          volume: 3000,
+        });
+      }
+    }
+    const exitToFlat = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: gentleBars,
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: withOpenPos,
+    });
+    expect(exitToFlat.signals.some((s) => s.kind === 'EXIT_LONG')).toBe(true);
+    expect(exitToFlat.signals.some((s) => s.kind === 'TREND_BEAR')).toBe(false);
+    expect(exitToFlat.nextState.openPosition).toBeNull();
+
+    // Case B: flip BELOW EMA50 -> EXIT_LONG immediately followed by TREND_BEAR at same ts
+    const res = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: bars,
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: withOpenPos,
+    });
+    const exitLong = res.signals.find((s) => s.kind === 'EXIT_LONG');
+    expect(exitLong).toBeDefined();
+    expect(exitLong?.direction).toBe(-1);
+    expect(exitLong?.reason).toContain('平多离场');
+
+    const exitIdx = res.signals.findIndex((s) => s.kind === 'EXIT_LONG');
+    const bearIdx = res.signals.findIndex((s) => s.kind === 'TREND_BEAR');
+    expect(bearIdx).toBeGreaterThan(exitIdx);
+    expect(res.signals[bearIdx].ts).toBe(res.signals[exitIdx].ts);
+    expect(res.nextState.openPosition?.direction).toBe(-1);
+  });
+
+  it('skips OVERNIGHT entries and requires 1H EMA50 confirmation', () => {
+    // 2026-12-21T02:00Z = Sun 21:00 EST (OVERNIGHT)
+    const startMs = Date.parse('2026-12-18T00:00:00Z');
+    const bars: Bar[] = [];
+    // 60h flat/up ending Sun night, then sharp drop/rebound pattern inside OVERNIGHT
+    for (let h = 0; h < 74; h++) {
+      const base = h < 60 ? 500 + h * 0.2 : h < 65 ? 512 - (h - 60) * 0.6 : 509 + (h - 65) * 0.8;
+      for (let step = 0; step < 12; step++) {
+        bars.push({
+          ts: startMs + (h * 12 + step) * 5 * 60_000,
+          open: base,
+          high: base + 0.15,
+          low: base - 0.15,
+          close: base,
+          volume: 2000,
+        });
+      }
+    }
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: bars.slice(0, 72 * 12),
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: emptyEvalState(),
+    });
+    const res = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: bars,
+      bars1d: buildDaily(),
+      snapshot: null,
+      prevState: boot.nextState,
+    });
+    const overnightEntries = res.signals.filter(
+      (s) => (s.kind === 'ENTRY_LONG' || s.kind === 'ENTRY_SHORT') && s.session === 'OVERNIGHT',
+    );
+    expect(overnightEntries).toHaveLength(0);
+  });
 });

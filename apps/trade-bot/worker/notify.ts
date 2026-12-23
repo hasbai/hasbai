@@ -17,6 +17,8 @@ const SIGNAL_META: Record<SignalKind, { icon: string; title: string; tier: strin
   TREND_BEAR: { icon: '🔴', title: '1H 主趋势翻空', tier: '趋势' },
   ENTRY_LONG: { icon: '📈', title: '15m 顺势多头信号', tier: '信号' },
   ENTRY_SHORT: { icon: '📉', title: '15m 顺势空头信号', tier: '信号' },
+  EXIT_LONG: { icon: '🏁', title: '1H 趋势转弱平多', tier: '平仓' },
+  EXIT_SHORT: { icon: '🏁', title: '1H 趋势转强平空', tier: '平仓' },
   ANOMALY_UP: { icon: '⚡', title: '5m 放量急拉预警', tier: '波动异动' },
   ANOMALY_DOWN: { icon: '⚠️', title: '5m 放量急跌预警', tier: '波动异动' },
   EXHAUSTION_HIGH: { icon: '🔥', title: '15m 极端超买提示', tier: '衰竭警示' },

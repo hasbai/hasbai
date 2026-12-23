@@ -4,10 +4,10 @@
 
 ## 架构与约束
 
-- **调度**：Cron Trigger `*/5 * * * *` 驱动 `tickAll()`。美东周五 `20:05` 至周日 `19:55` 自动跳过外部请求。
+- **调度与时效**：Cron Trigger `*/5 * * * *` 驱动 `tickAll()`，整点后等待至 `8s`（`BAR_SETTLE_DELAY_MS`）再拉取并仅持久化/评估已收盘 `5m` K 线（`bar.ts + 5m <= now`），延迟约 `8–10s`；末尾无成交的静默大周期柱子在边界后 `< 10m` 内立即封口（避免晚 5 分钟）。美东周五 `20:05` 至周日 `19:55` 自动跳过外部请求。
 - **无管理令牌**：仅公开只读 `GET /health` 与 `GET /api/market/{overview,chart,signals}`（Edge 缓存 60s，不含密钥或内部 SuperTrend 种子），不暴露未鉴权写接口。
 - **D1 读写优化**：`0003_optimize_indexes.sql` 移除冗余 `bars_5m_symbol_ts_idx`（复用主键 `(symbol, ts)` B-tree），新增待投递部分索引 `signals_pending_idx`；稳态轮询仅拉取与写入最近重叠窗口（`ON CONFLICT ... DO UPDATE ... WHERE` 仅在数值变更时写盘），使用 `ORDER BY ... DESC LIMIT 1` 替代全表 `COUNT(*)`，无新 K 线时短路跳过重算。
-- **历史信号一次性回填**：`node scripts/backfill-signals.mjs --remote`（可先用 `--local --persist-to <dir>` 或 `--dry-run` 验证）以 `delivery_status = 'backfill'` 幂等写入最近信号与前向收益，不会触发 Telegram 补发。
+- **本地研究与回填脚本**：`scripts/fetch-history.mjs` 拉取/导出历史 K 线至 `.local-trade-bot/`；`scripts/backtest.mjs` 执行零未来信息回测（下一根开盘成交、双边滑点、止损优先）；`scripts/upload-history-d1.mjs` 按安全日写预算倒序补齐 D1；`scripts/backfill-signals.mjs [--replace-backfill]` 以 `delivery_status = 'backfill'` 幂等写入信号、前向收益与 `openPosition`，不会触发 Telegram 补发。
 - **不接管 Webhook**：复用 `saki_main_bot` 时仅做单向 `sendMessage` 推送，**严禁调用 `setWebhook`**（Webhook 归属 `tavern.hasbai.xyz`）。
 - **Secrets Store 共享复用**（`default_secrets_store`）：
   - `TIINGO_API_KEY`
@@ -19,9 +19,9 @@
 
 | 层级 | 周期 | 规则 | 信号与 `direction` |
 | --- | --- | --- | --- |
-| 宏观背景 | `1D` | `EMA20 / EMA50`、`ATR14`、`RSI14`、昨高/昨低接近标注 | 仅附加为背景 |
-| 主趋势 | `1H` | `SuperTrend(10, 3.0)`（已收盘 K 线） | `TREND_BULL (+1)` / `TREND_BEAR (-1)` |
-| 顺势信号 | `15m` | 顺 `1H` + `24h VWAP` + `SuperTrend(10, 2.5)` 翻转或 `BB/KC Squeeze` 释放 + `RSI` 过滤 + 点差/最小量门控 + 2h 冷却 | `ENTRY_LONG (+1)` / `ENTRY_SHORT (-1)` |
+| 宏观背景 | `1D` | 严格因果（`d.date < etDate`），`EMA20 / EMA50`、`ATR14`、`RSI14`、昨高/昨低接近标注 | 仅附加为背景 |
+| 主趋势与平仓 | `1H` | `SuperTrend(10, 3.0)`（已收盘 K 线，24×5）；反向翻转时若有持仓先发平仓信号；叠加 `1H EMA50` 确认后开新趋势持仓 | `EXIT_LONG (-1)` / `EXIT_SHORT (+1)`、`TREND_BULL (+1)` / `TREND_BEAR (-1)` |
+| 顺势入场 | `15m` | 顺 `1H SuperTrend` + `1H EMA50` + `24h VWAP` + `SuperTrend(10, 2.5)` 翻转 + `RSI` 过滤 + 跳过 `OVERNIGHT` + 点差/最小量门控 + 2h 冷却（空仓时同步开启持仓跟踪） | `ENTRY_LONG (+1)` / `ENTRY_SHORT (-1)` |
 | 异动与衰竭 | `5m` / `15m` | 分时段 `RVOL >= 2.0` + 最小量 + 点差过滤 + 1h 冷却；`15m RSI <= 24 / >= 78` 放量（4h 冷却） | `ANOMALY_UP (+1)` / `ANOMALY_DOWN (-1)`、`EXHAUSTION_HIGH (-1)` / `EXHAUSTION_LOW (+1)` |
 
 首次建档（`last_5m_ts === 0`）静默初始化，不推送历史信号。

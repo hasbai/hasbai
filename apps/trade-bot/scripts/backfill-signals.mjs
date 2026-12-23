@@ -17,6 +17,7 @@ const args = process.argv.slice(2);
 const isRemote = args.includes('--remote');
 const isLocal = args.includes('--local');
 const isDryRun = args.includes('--dry-run');
+const replaceBackfill = args.includes('--replace-backfill');
 const persistIdx = args.indexOf('--persist-to');
 const persistDir = persistIdx >= 0 ? args[persistIdx + 1] : null;
 const symIdx = args.indexOf('--symbol');
@@ -194,6 +195,11 @@ try {
 
     const byKind = {};
     const stmts = [];
+    if (replaceBackfill) {
+      stmts.push(
+        `DELETE FROM signals WHERE symbol = ${sqlVal(symbol)} AND delivery_status = 'backfill';`,
+      );
+    }
     for (const sig of deduped) {
       byKind[sig.kind] = (byKind[sig.kind] ?? 0) + 1;
       const dir = sig.direction === -1 ? -1 : 1;
@@ -223,8 +229,9 @@ try {
       );
     }
 
-    // Merge newer cooldown timestamps atomically per key without overwriting concurrent live tick updates.
+    // Merge newer cooldown timestamps and replay openPosition atomically without overwriting live state keys.
     if (stateRow) {
+      const updates = [];
       const cooldownEntries = Object.entries(cursorState.cooldowns).filter(
         ([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === 'number' && Number.isFinite(v),
       );
@@ -234,9 +241,18 @@ try {
           const path = `$.${k}`;
           expr = `json_set(${expr}, ${sqlVal(path)}, MAX(COALESCE(CAST(json_extract(${expr}, ${sqlVal(path)}) AS INTEGER), 0), ${sqlVal(Math.round(v))}))`;
         }
-        stmts.push(
-          `UPDATE ticker_state SET cooldowns_json = ${expr} WHERE symbol = ${sqlVal(symbol)};`,
-        );
+        updates.push(`cooldowns_json = ${expr}`);
+      }
+      if (replaceBackfill) {
+        const openPosJson = cursorState.openPosition ? JSON.stringify(cursorState.openPosition) : null;
+        const baseMetrics = "COALESCE(NULLIF(metrics_json, ''), '{}')";
+        const metricsExpr = openPosJson
+          ? `json_set(${baseMetrics}, '$.openPosition', json(${sqlVal(openPosJson)}))`
+          : `json_set(${baseMetrics}, '$.openPosition', NULL)`;
+        updates.push(`metrics_json = ${metricsExpr}`);
+      }
+      if (updates.length > 0) {
+        stmts.push(`UPDATE ticker_state SET ${updates.join(', ')} WHERE symbol = ${sqlVal(symbol)};`);
       }
     }
 
@@ -252,6 +268,8 @@ try {
       bars1d: bars1d.length,
       warmIdx,
       generated: deduped.length,
+      replaceBackfill,
+      openPosition: cursorState.openPosition ?? null,
       byKind,
       applied: !isDryRun,
     });

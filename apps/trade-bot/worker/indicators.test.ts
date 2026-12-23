@@ -42,6 +42,13 @@ describe('indicators', () => {
 
     const barsFull = make5mBars('2026-12-22T14:00:00Z', [100, 102, 101, 105, 104, 106], 500);
     expect(resampleBars(barsFull, 15).completedBars).toHaveLength(2);
+
+    // Final 5m slot (14:25) omitted due to zero trades: completes immediately at asOfTs >= 14:30 (<10m window),
+    // but stale asOfTs hours later must not force-close an incomplete historical bucket.
+    const quietBucket = make5mBars('2026-12-22T14:00:00Z', [100, 102, 101, 105, 104], 500);
+    expect(resampleBars(quietBucket, 15, Date.parse('2026-12-22T14:29:59Z')).completedBars).toHaveLength(1);
+    expect(resampleBars(quietBucket, 15, Date.parse('2026-12-22T14:30:08Z')).completedBars).toHaveLength(2);
+    expect(resampleBars(quietBucket, 15, Date.parse('2026-12-22T15:00:00Z')).completedBars).toHaveLength(1);
   });
 
   it('computes EMA, ATR, RSI, and ADX with sensible ranges', () => {
