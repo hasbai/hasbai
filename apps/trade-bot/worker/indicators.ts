@@ -164,10 +164,19 @@ export function adx(
   return { adx: adxOut, plusDI, minusDI };
 }
 
+export type SuperTrendSeed = {
+  ts: number;
+  direction: 1 | -1;
+  upper: number;
+  lower: number;
+  close: number;
+};
+
 export function superTrend(
-  bars: Ohlc[],
+  bars: Array<Ohlc & { ts?: number }>,
   period = 10,
   multiplier = 3.0,
+  seed?: SuperTrendSeed,
 ): { direction: (1 | -1)[]; upper: number[]; lower: number[]; line: number[] } {
   if (bars.length === 0) return { direction: [], upper: [], lower: [], line: [] };
   const atrVals = atr(bars, period);
@@ -175,22 +184,60 @@ export function superTrend(
   const basicUpper = hl2.map((mid, i) => mid + multiplier * atrVals[i]);
   const basicLower = hl2.map((mid, i) => mid - multiplier * atrVals[i]);
 
-  const upper = [basicUpper[0]];
-  const lower = [basicLower[0]];
-  const direction: (1 | -1)[] = [1];
-  const line = [basicLower[0]];
+  const seedIdx = seed ? bars.findIndex((b) => b.ts === seed.ts) : -1;
+  const upper: number[] = [];
+  const lower: number[] = [];
+  const direction: (1 | -1)[] = [];
+  const line: number[] = [];
 
-  for (let i = 1; i < bars.length; i++) {
-    const prevClose = bars[i - 1].close;
-    const fu = basicUpper[i] < upper[i - 1] || prevClose > upper[i - 1] ? basicUpper[i] : upper[i - 1];
-    const fl = basicLower[i] > lower[i - 1] || prevClose < lower[i - 1] ? basicLower[i] : lower[i - 1];
+  const stepFrom = (i: number, prevUpper: number, prevLower: number, prevClose: number, prevDir: 1 | -1) => {
+    const fu = basicUpper[i] < prevUpper || prevClose > prevUpper ? basicUpper[i] : prevUpper;
+    const fl = basicLower[i] > prevLower || prevClose < prevLower ? basicLower[i] : prevLower;
+    const dir: 1 | -1 = prevDir === 1 ? (bars[i].close < fl ? -1 : 1) : bars[i].close > fu ? 1 : -1;
     upper.push(fu);
     lower.push(fl);
-
-    const prevDir = direction[i - 1];
-    const dir: 1 | -1 = prevDir === 1 ? (bars[i].close < fl ? -1 : 1) : bars[i].close > fu ? 1 : -1;
     direction.push(dir);
     line.push(dir === 1 ? fl : fu);
+  };
+
+  if (seed && seedIdx < 0 && typeof bars[0].ts === 'number' && seed.ts < bars[0].ts) {
+    stepFrom(0, seed.upper, seed.lower, seed.close, seed.direction);
+  } else {
+    upper.push(basicUpper[0]);
+    lower.push(basicLower[0]);
+    direction.push(1);
+    line.push(basicLower[0]);
+  }
+
+  for (let i = 1; i < bars.length; i++) {
+    if (seed && i === seedIdx) {
+      upper.push(seed.upper);
+      lower.push(seed.lower);
+      direction.push(seed.direction);
+      line.push(seed.direction === 1 ? seed.lower : seed.upper);
+      continue;
+    }
+    stepFrom(i, upper[i - 1], lower[i - 1], bars[i - 1].close, direction[i - 1]);
+  }
+
+  if (seed && seedIdx === 0) {
+    upper[0] = seed.upper;
+    lower[0] = seed.lower;
+    direction[0] = seed.direction;
+    line[0] = seed.direction === 1 ? seed.lower : seed.upper;
+    for (let i = 1; i < bars.length; i++) {
+      const prevUpper = upper[i - 1];
+      const prevLower = lower[i - 1];
+      const prevClose = bars[i - 1].close;
+      const prevDir = direction[i - 1];
+      const fu = basicUpper[i] < prevUpper || prevClose > prevUpper ? basicUpper[i] : prevUpper;
+      const fl = basicLower[i] > prevLower || prevClose < prevLower ? basicLower[i] : prevLower;
+      const dir: 1 | -1 = prevDir === 1 ? (bars[i].close < fl ? -1 : 1) : bars[i].close > fu ? 1 : -1;
+      upper[i] = fu;
+      lower[i] = fl;
+      direction[i] = dir;
+      line[i] = dir === 1 ? fl : fu;
+    }
   }
   return { direction, upper, lower, line };
 }

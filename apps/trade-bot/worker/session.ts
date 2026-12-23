@@ -61,6 +61,11 @@ export function getEtClock(tsMs: number): { weekday: string; hour: number; minut
   };
 }
 
+export function getEtDate(tsMs: number): string {
+  const p = getParts(etFormatter, tsMs);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
 export function classifySession(tsMs: number): MarketSession {
   const { minutesOfDay } = getEtClock(tsMs);
   if (minutesOfDay >= 9 * 60 + 30 && minutesOfDay < 16 * 60) return 'RTH';

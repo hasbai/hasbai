@@ -236,7 +236,18 @@ export async function releaseTickerLease(db: D1Database, symbol: string, owner: 
     .run();
 }
 
-export async function loadRecentBars1d(db: D1Database, symbol: string): Promise<DailyBar[]> {
+export async function loadRecentBars1d(
+  db: D1Database,
+  symbol: string,
+  sinceDate?: string,
+): Promise<DailyBar[]> {
+  if (sinceDate) {
+    const res = await db
+      .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? AND date >= ? ORDER BY date ASC')
+      .bind(symbol, sinceDate)
+      .all<DailyBar>();
+    return res.results;
+  }
   const res = await db
     .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? ORDER BY date DESC LIMIT 120')
     .bind(symbol)
@@ -377,7 +388,7 @@ export async function listPendingSignals(db: D1Database, symbol: string): Promis
         m15Rsi14: null,
         m15Rvol: null,
         m5RetPct: 0,
-        m15RetPct: 0,
+        m15RetPct: null,
         m5Rvol: null,
         m5Volume: 0,
         spreadBps: null,

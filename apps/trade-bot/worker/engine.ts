@@ -1,7 +1,7 @@
 import { formatSignalMessage, sendTelegramAlert } from './notify';
 import { readSecret } from './secrets';
 import { isMarketOpen24x5, utcDateOffset } from './session';
-import { emptyEvalState, evaluateMarket, type TickerEvalState } from './signals';
+import { emptyEvalState, evaluateMarket, type TickerEvalState, type TickerMetricsSnapshot } from './signals';
 import {
   acquireTickerLease,
   areAllTickersBootstrapped,
@@ -240,6 +240,7 @@ async function tickTicker(
       });
     }
 
+    const prevMetrics = parseJson<TickerMetricsSnapshot | null>(stateRow?.metrics_json ?? null, null);
     let cursorState: TickerEvalState = stateRow
       ? {
           last5mTs: stateRow.last_5m_ts,
@@ -247,11 +248,14 @@ async function tickTicker(
           last1hTs: stateRow.last_1h_ts,
           last1hDir: stateRow.last_1h_dir === 1 || stateRow.last_1h_dir === -1 ? stateRow.last_1h_dir : 0,
           cooldowns: parseJson<Record<string, number>>(stateRow.cooldowns_json, {}),
+          st1h: prevMetrics?.st1h,
+          st15m: prevMetrics?.st15m,
         }
       : emptyEvalState();
 
     const bootstrapped = cursorState.last5mTs === 0;
-    const bars1d = await loadRecentBars1d(db, symbol);
+    const dailySinceDate = utcDateOffset(bootstrapped ? now : Math.min(cursorState.last5mTs, now), -120);
+    const bars1d = await loadRecentBars1d(db, symbol, dailySinceDate);
     let previousMetricsJson = stateRow?.metrics_json ?? null;
     let totalSignalsEmitted = 0;
     let latestChunkBars5m: Bar[] = [];
