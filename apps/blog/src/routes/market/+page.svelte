@@ -2,9 +2,16 @@
   import { ui, links } from "$lib/i18n";
   import { site } from "$lib/content";
   import { Button } from "@hasbai/ui/button";
-  import { Badge } from "@hasbai/ui/badge";
-  import { Notice } from "@hasbai/ui/notice";
-  import { RefreshCw, TrendingUp, TrendingDown, Minus, X, Crosshair } from "@lucide/svelte";
+  import { useNotifications } from "@hasbai/ui/notice";
+  import {
+    Activity,
+    Crosshair,
+    Minus,
+    RefreshCw,
+    TrendingDown,
+    TrendingUp,
+    X,
+  } from "@lucide/svelte";
   import MarketChart from "$lib/components/MarketChart.svelte";
   import {
     SIGNAL_META,
@@ -18,12 +25,14 @@
     type MarketOverviewResponse,
     type MarketSignal,
     type SignalCategory,
+    type SignalKind,
     type Timeframe,
   } from "$lib/market";
 
   let { data } = $props();
   const t = ui();
   const link = links();
+  const notifications = useNotifications();
 
   let overview = $state<MarketOverviewResponse | null>(null);
   let chart = $state<MarketChartResponse | null>(null);
@@ -52,6 +61,11 @@
       const first = data.overview?.watchlist?.[0];
       if (first) selectedSymbol = first;
     }
+  });
+
+  $effect(() => {
+    if (!loadError) return;
+    return notifications.show(t(loadError), "error");
   });
 
   const activeTicker = $derived(
@@ -102,7 +116,7 @@
           chart = null;
           focusedSignal = null;
         }
-        loadError = t("行情数据暂时不可用");
+        loadError = "行情数据暂时不可用";
         return;
       }
       const nextChart = (await res.json()) as MarketChartResponse;
@@ -115,7 +129,7 @@
           chart = null;
           focusedSignal = null;
         }
-        loadError = t("行情数据暂时不可用");
+        loadError = "行情数据暂时不可用";
       }
     } finally {
       if (seq === requestSeq) {
@@ -141,7 +155,7 @@
       ]);
       if (seq !== requestSeq || controller.signal.aborted) return;
       if (!ovRes.ok || !chRes.ok) {
-        loadError = t("行情数据暂时不可用");
+        loadError = "行情数据暂时不可用";
         return;
       }
       const [nextOv, nextCh] = (await Promise.all([ovRes.json(), chRes.json()])) as [
@@ -153,7 +167,7 @@
       chart = nextCh;
     } catch {
       if (seq === requestSeq && !controller.signal.aborted) {
-        loadError = t("行情数据暂时不可用");
+        loadError = "行情数据暂时不可用";
       }
     } finally {
       if (seq === requestSeq) {
@@ -182,6 +196,13 @@
   function dirText(dir: number) {
     return dir === 1 ? t("多头") : dir === -1 ? t("空头") : t("震荡");
   }
+
+  function statColors(kind: string) {
+    const meta = SIGNAL_META[kind as SignalKind];
+    return meta
+      ? { color: meta.color, dark: meta.darkColor, label: meta.label }
+      : { color: "#71717a", dark: "#a1a1aa", label: kind };
+  }
 </script>
 
 <svelte:head>
@@ -191,10 +212,38 @@
 
 <section class="wrap market-page">
   <header class="market-head entrance">
-    <div class="head-left">
-      <div class="head-title-row">
-        <h1>{t("看盘")}</h1>
-        {#if overview && overview.watchlist.length > 0}
+    <div class="head-title-row">
+      <h1 class="serif">{t("看盘")}</h1>
+      {#if overview}
+        <span class="status-pill" class:live={overview.marketOpen24x5}>
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>{overview.marketOpen24x5 ? t("盘面持续监控中") : t("休市中")}</span>
+        </span>
+      {/if}
+    </div>
+
+    <div class="head-right">
+      {#if activeTicker?.lastPollAt}
+        <span class="updated-at">{t("更新于")} {formatMarketTime(activeTicker.lastPollAt, data.locale)}</span>
+      {/if}
+      <Button
+        variant="outline"
+        size="sm"
+        class="refresh-btn"
+        onclick={refreshAll}
+        disabled={loading}
+        aria-label={t("刷新")}
+      >
+        <RefreshCw class={loading ? "size-3.5 spin" : "size-3.5"} aria-hidden="true" />
+        <span>{t("刷新")}</span>
+      </Button>
+    </div>
+  </header>
+
+  {#if overview && (overview.watchlist.length > 0 || metrics)}
+    <div class="ticker-card entrance">
+      <div class="ticker-left">
+        {#if overview.watchlist.length > 1}
           <div class="pill-group" role="tablist" aria-label={t("标的选择")}>
             {#each overview.watchlist as sym}
               <button
@@ -206,64 +255,63 @@
               >{sym}</button>
             {/each}
           </div>
+        {:else if overview.watchlist[0]}
+          <span class="symbol-badge">{overview.watchlist[0]}</span>
         {/if}
-        {#if overview}
-          <Badge variant="outline">
-            {overview.marketOpen24x5 ? t("盘面持续监控中") : t("休市中")}
-          </Badge>
+
+        {#if metrics}
+          <strong class="quote-price">{formatPrice(metrics.price)}</strong>
+          <div class="delta-group">
+            <span
+              class="delta-pill"
+              class:up={metrics.m5.ret5mPct >= 0}
+              class:down={metrics.m5.ret5mPct < 0}
+            >
+              <span class="delta-label">5m</span>
+              <span>{formatPct(metrics.m5.ret5mPct)}</span>
+            </span>
+            {#if metrics.m5.ret15mPct !== null}
+              <span
+                class="delta-pill"
+                class:up={metrics.m5.ret15mPct >= 0}
+                class:down={metrics.m5.ret15mPct < 0}
+              >
+                <span class="delta-label">15m</span>
+                <span>{formatPct(metrics.m5.ret15mPct)}</span>
+              </span>
+            {/if}
+          </div>
         {/if}
       </div>
 
       {#if metrics}
-        <div class="quote-row">
-          <strong class="quote-price">{formatPrice(metrics.price)}</strong>
-          <span class="quote-chg" class:up={metrics.m5.ret5mPct >= 0} class:down={metrics.m5.ret5mPct < 0}>
-            5m {formatPct(metrics.m5.ret5mPct)}
-          </span>
-          {#if metrics.m5.ret15mPct !== null}
-            <span class="quote-chg" class:up={metrics.m5.ret15mPct >= 0} class:down={metrics.m5.ret15mPct < 0}>
-              15m {formatPct(metrics.m5.ret15mPct)}
-            </span>
-          {/if}
-          <span class="quote-meta">
+        <div class="ticker-right">
+          <span
+            class="context-chip"
+            class:bull={metrics.h1.superTrendDir === 1}
+            class:bear={metrics.h1.superTrendDir === -1}
+          >
             {#if metrics.h1.superTrendDir === 1}
-              <TrendingUp size={14} />
+              <TrendingUp size={13} class="chip-icon" aria-hidden="true" />
             {:else if metrics.h1.superTrendDir === -1}
-              <TrendingDown size={14} />
+              <TrendingDown size={13} class="chip-icon" aria-hidden="true" />
             {:else}
-              <Minus size={14} />
+              <Minus size={13} class="chip-icon" aria-hidden="true" />
             {/if}
-            1H {dirText(metrics.h1.superTrendDir)}
+            <span>1H {dirText(metrics.h1.superTrendDir)}</span>
           </span>
-          <span class="quote-meta">1D {t(biasTextKey(metrics.daily.bias))}</span>
-          <span class="quote-meta">{t(sessionTextKey(metrics.session))}</span>
+          <span class="context-chip">
+            <span>1D {t(biasTextKey(metrics.daily.bias))}</span>
+          </span>
+          <span class="context-chip muted-chip">
+            <span>{t(sessionTextKey(metrics.session))}</span>
+          </span>
         </div>
       {/if}
-    </div>
-
-    <div class="head-right">
-      {#if activeTicker?.lastPollAt}
-        <span class="updated-at">{t("更新于")} {formatMarketTime(activeTicker.lastPollAt, data.locale)}</span>
-      {/if}
-      <Button variant="outline" size="sm" onclick={refreshAll} disabled={loading} aria-label={t("刷新")}>
-        <RefreshCw size={14} class={loading ? "spin" : ""} />
-        <span>{t("刷新")}</span>
-      </Button>
-    </div>
-  </header>
-
-  {#if loadError}
-    <div class="notice-wrap">
-      <Notice variant="error">
-        <div class="notice-row">
-          <span>{t(loadError)}</span>
-          <Button variant="outline" size="sm" onclick={refreshAll}>{t("重试")}</Button>
-        </div>
-      </Notice>
     </div>
   {/if}
 
-  <div class="chart-section">
+  <div class="chart-panel entrance">
     <div class="chart-toolbar">
       <div class="pill-group" role="tablist" aria-label={t("周期")}>
         {#each timeframes as item}
@@ -278,19 +326,51 @@
       </div>
 
       <div class="toggle-group" aria-label={t("叠加指标")}>
-        <button type="button" aria-pressed={showSuperTrend} onclick={() => (showSuperTrend = !showSuperTrend)}>
-          {tf === "1d" ? "EMA" : "SuperTrend"}
+        <button
+          type="button"
+          class="toggle-chip"
+          style:--dot-light="#16a34a"
+          style:--dot-dark="#34d399"
+          aria-pressed={showSuperTrend}
+          onclick={() => (showSuperTrend = !showSuperTrend)}
+        >
+          <span class="indicator-dot" aria-hidden="true"></span>
+          <span>{tf === "1d" ? "EMA" : "SuperTrend"}</span>
         </button>
         {#if tf === "5m" || tf === "15m"}
-          <button type="button" aria-pressed={showVwap} onclick={() => (showVwap = !showVwap)}>
-            VWAP
+          <button
+            type="button"
+            class="toggle-chip"
+            style:--dot-light="#d97706"
+            style:--dot-dark="#f59e0b"
+            aria-pressed={showVwap}
+            onclick={() => (showVwap = !showVwap)}
+          >
+            <span class="indicator-dot" aria-hidden="true"></span>
+            <span>VWAP</span>
           </button>
         {/if}
-        <button type="button" aria-pressed={showLevels} onclick={() => (showLevels = !showLevels)}>
-          {t("关键位")}
+        <button
+          type="button"
+          class="toggle-chip"
+          style:--dot-light="#71717a"
+          style:--dot-dark="#a1a1aa"
+          aria-pressed={showLevels}
+          onclick={() => (showLevels = !showLevels)}
+        >
+          <span class="indicator-dot" aria-hidden="true"></span>
+          <span>{t("关键位")}</span>
         </button>
-        <button type="button" aria-pressed={showSignals} onclick={() => (showSignals = !showSignals)}>
-          {t("信号")}
+        <button
+          type="button"
+          class="toggle-chip"
+          style:--dot-light="var(--highlight)"
+          style:--dot-dark="var(--highlight)"
+          aria-pressed={showSignals}
+          onclick={() => (showSignals = !showSignals)}
+        >
+          <span class="indicator-dot" aria-hidden="true"></span>
+          <span>{t("信号")}</span>
         </button>
       </div>
     </div>
@@ -307,25 +387,46 @@
         {showLevels}
         {showSignals}
         {focusedSignal}
+        embedded
         onSelectSignal={focusSignal}
       />
     {:else if loading}
       <div class="chart-skeleton" aria-busy="true"></div>
     {:else}
-      <div class="chart-empty">{t("暂无行情数据")}</div>
+      <div class="chart-empty">
+        <span class="empty-icon" aria-hidden="true">
+          <Activity size={20} />
+        </span>
+        <p class="empty-text">{loadError ? t(loadError) : t("暂无行情数据")}</p>
+        {#if loadError}
+          <Button variant="outline" size="sm" onclick={refreshAll} disabled={loading}>
+            <RefreshCw class={loading ? "size-3.5 spin" : "size-3.5"} aria-hidden="true" />
+            <span>{t("重试")}</span>
+          </Button>
+        {/if}
+      </div>
     {/if}
 
     {#if focusedSignal}
       <div class="focus-banner">
         <div class="focus-body">
-          <Crosshair size={14} />
-          <strong>{t(SIGNAL_META[focusedSignal.kind].label)}</strong>
-          <span>{formatMarketTime(focusedSignal.ts, data.locale)}</span>
-          <span>@{formatPrice(focusedSignal.price)}</span>
+          <Crosshair size={14} class="focus-icon" aria-hidden="true" />
+          <span
+            class="kind-tag"
+            style:--tag-color={SIGNAL_META[focusedSignal.kind].color}
+            style:--tag-dark={SIGNAL_META[focusedSignal.kind].darkColor}
+          >{t(SIGNAL_META[focusedSignal.kind].label)}</span>
+          <span class="mono">{formatMarketTime(focusedSignal.ts, data.locale)}</span>
+          <span class="mono focus-price">@{formatPrice(focusedSignal.price)}</span>
           <span class="focus-reason">{focusedSignal.reason}</span>
         </div>
-        <button type="button" class="clear-focus" onclick={() => (focusedSignal = null)} aria-label={t("已清除聚焦")}>
-          <X size={14} />
+        <button
+          type="button"
+          class="clear-focus"
+          onclick={() => (focusedSignal = null)}
+          aria-label={t("已清除聚焦")}
+        >
+          <X size={15} aria-hidden="true" />
         </button>
       </div>
     {/if}
@@ -334,7 +435,10 @@
   {#if metrics}
     <div class="layers-grid" aria-label={t("叠加指标")}>
       <article class="layer-card">
-        <span class="layer-label">{t("1D 背景")}</span>
+        <div class="layer-head">
+          <span class="layer-dot" style:--accent-dot="#7c3aed" style:--accent-dot-dark="#a78bfa" aria-hidden="true"></span>
+          <span class="layer-label">{t("1D 背景")}</span>
+        </div>
         <strong class="layer-main">{t(biasTextKey(metrics.daily.bias))}</strong>
         <dl class="layer-kv">
           <div><dt>EMA20</dt><dd>{formatPrice(metrics.daily.ema20)}</dd></div>
@@ -344,7 +448,10 @@
         </dl>
       </article>
       <article class="layer-card">
-        <span class="layer-label">{t("1H 趋势")}</span>
+        <div class="layer-head">
+          <span class="layer-dot" style:--accent-dot="#16a34a" style:--accent-dot-dark="#34d399" aria-hidden="true"></span>
+          <span class="layer-label">{t("1H 趋势")}</span>
+        </div>
         <strong class="layer-main" class:up={metrics.h1.superTrendDir === 1} class:down={metrics.h1.superTrendDir === -1}>
           {dirText(metrics.h1.superTrendDir)}
         </strong>
@@ -356,7 +463,10 @@
         </dl>
       </article>
       <article class="layer-card">
-        <span class="layer-label">{t("15m 结构")}</span>
+        <div class="layer-head">
+          <span class="layer-dot" style:--accent-dot="#d97706" style:--accent-dot-dark="#f59e0b" aria-hidden="true"></span>
+          <span class="layer-label">{t("15m 结构")}</span>
+        </div>
         <strong class="layer-main">{metrics.m15.inSqueeze ? t("挤压中") : t("常态")}</strong>
         <dl class="layer-kv">
           <div><dt>VWAP24</dt><dd>{formatPrice(metrics.m15.vwap24)}</dd></div>
@@ -366,7 +476,10 @@
         </dl>
       </article>
       <article class="layer-card">
-        <span class="layer-label">{t("5m 异动")}</span>
+        <div class="layer-head">
+          <span class="layer-dot" style:--accent-dot="#2563eb" style:--accent-dot-dark="#60a5fa" aria-hidden="true"></span>
+          <span class="layer-label">{t("5m 异动")}</span>
+        </div>
         <strong class="layer-main" class:up={metrics.m5.ret5mPct >= 0} class:down={metrics.m5.ret5mPct < 0}>
           {formatPct(metrics.m5.ret5mPct)}
         </strong>
@@ -383,7 +496,7 @@
   <section class="signals-section" aria-label={t("最近信号")}>
     <div class="signals-head">
       <div>
-        <h2>{t("最近信号")}</h2>
+        <h2 class="serif">{t("最近信号")}</h2>
         <p class="signals-hint">{t("点击信号可在图表中定位")}</p>
       </div>
       <div class="pill-group" role="tablist" aria-label={t("信号筛选")}>
@@ -402,11 +515,13 @@
     {#if evaluatedStats.length > 0}
       <div class="stats-strip" aria-label={t("方向胜率")}>
         {#each evaluatedStats as st (st.kind)}
-          <div class="stat-chip">
-            <span class="stat-kind">{t(SIGNAL_META[st.kind as keyof typeof SIGNAL_META]?.label ?? st.kind)}</span>
+          {@const meta = statColors(st.kind)}
+          <div class="stat-chip" style:--chip-color={meta.color} style:--chip-dark={meta.dark}>
+            <span class="chip-dot" aria-hidden="true"></span>
+            <span class="stat-kind">{t(meta.label)}</span>
             <span class="stat-val">n={st.evaluated}</span>
-            <span class="stat-val">12h {st.wr12hPct !== null ? `${st.wr12hPct}%` : "—"}</span>
-            <span class="stat-val">24h {st.wr24hPct !== null ? `${st.wr24hPct}%` : "—"}</span>
+            <span class="stat-val">12h <strong>{st.wr12hPct !== null ? `${st.wr12hPct}%` : "—"}</strong></span>
+            <span class="stat-val">24h <strong>{st.wr24hPct !== null ? `${st.wr24hPct}%` : "—"}</strong></span>
           </div>
         {/each}
       </div>
@@ -441,27 +556,47 @@
                   }
                 }}
               >
-                <td class="mono">{formatMarketTime(sig.ts, data.locale)}</td>
-                <td>
+                <td class="cell-time mono">{formatMarketTime(sig.ts, data.locale)}</td>
+                <td class="cell-kind">
                   <span
                     class="kind-tag"
                     style:--tag-color={SIGNAL_META[sig.kind].color}
                     style:--tag-dark={SIGNAL_META[sig.kind].darkColor}
                   >{t(SIGNAL_META[sig.kind].label)}</span>
                 </td>
-                <td class="muted">{t(sessionTextKey(sig.session))}</td>
-                <td class="num mono">{formatPrice(sig.price)}</td>
-                <td class="reason-cell">{sig.reason}</td>
-                <td class="num mono" class:up={sig.ret1hPct !== null && sig.ret1hPct > 0} class:down={sig.ret1hPct !== null && sig.ret1hPct < 0}>
+                <td class="cell-session muted">{t(sessionTextKey(sig.session))}</td>
+                <td class="cell-price num mono">{formatPrice(sig.price)}</td>
+                <td class="cell-reason reason-cell">{sig.reason}</td>
+                <td
+                  class="cell-ret num mono"
+                  data-label="1h"
+                  class:up={sig.ret1hPct !== null && sig.ret1hPct > 0}
+                  class:down={sig.ret1hPct !== null && sig.ret1hPct < 0}
+                >
                   {formatPct(sig.ret1hPct)}
                 </td>
-                <td class="num mono" class:up={sig.ret4hPct !== null && sig.ret4hPct > 0} class:down={sig.ret4hPct !== null && sig.ret4hPct < 0}>
+                <td
+                  class="cell-ret num mono"
+                  data-label="4h"
+                  class:up={sig.ret4hPct !== null && sig.ret4hPct > 0}
+                  class:down={sig.ret4hPct !== null && sig.ret4hPct < 0}
+                >
                   {formatPct(sig.ret4hPct)}
                 </td>
-                <td class="num mono" class:up={sig.ret12hPct !== null && sig.ret12hPct > 0} class:down={sig.ret12hPct !== null && sig.ret12hPct < 0}>
+                <td
+                  class="cell-ret num mono"
+                  data-label="12h"
+                  class:up={sig.ret12hPct !== null && sig.ret12hPct > 0}
+                  class:down={sig.ret12hPct !== null && sig.ret12hPct < 0}
+                >
                   {formatPct(sig.ret12hPct)}
                 </td>
-                <td class="num mono" class:up={sig.ret24hPct !== null && sig.ret24hPct > 0} class:down={sig.ret24hPct !== null && sig.ret24hPct < 0}>
+                <td
+                  class="cell-ret num mono"
+                  data-label="24h"
+                  class:up={sig.ret24hPct !== null && sig.ret24hPct > 0}
+                  class:down={sig.ret24hPct !== null && sig.ret24hPct < 0}
+                >
                   {formatPct(sig.ret24hPct)}
                 </td>
               </tr>
@@ -477,21 +612,19 @@
 
 <style>
   .market-page {
-    padding-top: 40px;
+    padding-top: 36px;
     padding-bottom: 24px;
     display: grid;
-    gap: 24px;
+    gap: 20px;
   }
+
+  /* Header */
   .market-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
-  }
-  .head-left {
-    display: grid;
-    gap: 10px;
+    gap: 12px 16px;
   }
   .head-title-row {
     display: flex;
@@ -500,11 +633,48 @@
     gap: 12px;
   }
   .head-title-row h1 {
-    font-family: var(--font-serif);
-    font-size: 32px;
+    font-size: 30px;
     font-weight: 600;
     line-height: 1.2;
     margin: 0;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #a1a1aa;
+    flex-shrink: 0;
+  }
+  .status-pill.live {
+    color: #15803d;
+    border-color: color-mix(in srgb, #16a34a 28%, var(--border));
+    background: color-mix(in srgb, #16a34a 7%, var(--card));
+  }
+  :global(.dark) .status-pill.live {
+    color: #34d399;
+    border-color: color-mix(in srgb, #34d399 28%, var(--border));
+    background: color-mix(in srgb, #34d399 10%, var(--card));
+  }
+  .status-pill.live .status-dot {
+    background: #16a34a;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #16a34a 20%, transparent);
+  }
+  :global(.dark) .status-pill.live .status-dot {
+    background: #34d399;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #34d399 22%, transparent);
   }
   .head-right {
     display: flex;
@@ -516,50 +686,153 @@
     color: var(--muted-foreground);
     font-variant-numeric: tabular-nums;
   }
-  .quote-row {
+  :global(.refresh-btn) {
+    gap: 6px;
+  }
+
+  /* Hero Ticker Card */
+  .ticker-card {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 20px;
+    padding: 16px 20px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: var(--paper-shadow);
+  }
+  .ticker-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
     font-variant-numeric: tabular-nums;
   }
-  .quote-price {
-    font-size: 28px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-  .quote-chg {
+  .symbol-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--secondary);
+    border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
   }
-  .quote-meta {
+  .quote-price {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+  .delta-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .delta-pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 13px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    background: var(--secondary);
+  }
+  .delta-pill .delta-label {
+    opacity: 0.72;
+    font-size: 11px;
+  }
+  .delta-pill.up {
+    background: color-mix(in srgb, #16a34a 11%, transparent);
+  }
+  :global(.dark) .delta-pill.up {
+    background: color-mix(in srgb, #34d399 13%, transparent);
+  }
+  .delta-pill.down {
+    background: color-mix(in srgb, #dc2626 11%, transparent);
+  }
+  :global(.dark) .delta-pill.down {
+    background: color-mix(in srgb, #f87171 14%, transparent);
+  }
+  .ticker-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .context-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--secondary);
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+  }
+  .context-chip.muted-chip {
     color: var(--muted-foreground);
   }
+  .context-chip.bull {
+    color: #15803d;
+    border-color: color-mix(in srgb, #16a34a 24%, var(--border));
+    background: color-mix(in srgb, #16a34a 8%, transparent);
+  }
+  :global(.dark) .context-chip.bull {
+    color: #34d399;
+    border-color: color-mix(in srgb, #34d399 24%, var(--border));
+    background: color-mix(in srgb, #34d399 10%, transparent);
+  }
+  .context-chip.bear {
+    color: #b91c1c;
+    border-color: color-mix(in srgb, #dc2626 24%, var(--border));
+    background: color-mix(in srgb, #dc2626 8%, transparent);
+  }
+  :global(.dark) .context-chip.bear {
+    color: #f87171;
+    border-color: color-mix(in srgb, #f87171 24%, var(--border));
+    background: color-mix(in srgb, #f87171 10%, transparent);
+  }
+  :global(.chip-icon) {
+    flex-shrink: 0;
+  }
+
   .up { color: #16a34a; }
   :global(.dark) .up { color: #34d399; }
   .down { color: #dc2626; }
   :global(.dark) .down { color: #f87171; }
+
+  /* Controls */
   .pill-group {
     display: inline-flex;
     flex-wrap: wrap;
     padding: 3px;
     gap: 2px;
-    border-radius: 8px;
+    border-radius: 9px;
     background: var(--secondary);
     border: 1px solid var(--border);
   }
   .pill-group button {
-    min-height: 32px;
+    min-height: 30px;
     padding: 0 11px;
     border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
     color: var(--muted-foreground);
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .pill-group button:hover {
+    color: var(--foreground);
   }
   .pill-group button.active {
     background: var(--card);
@@ -571,45 +844,93 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .toggle-group button {
-    min-height: 34px;
+  .toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
     padding: 0 11px;
     border-radius: 999px;
     font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
     border: 1px solid var(--border);
     color: var(--muted-foreground);
-    background: var(--card);
+    background: transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
-  .toggle-group button[aria-pressed="true"] {
+  .toggle-chip:hover {
     color: var(--foreground);
-    border-color: var(--highlight);
-    background: color-mix(in srgb, var(--highlight) 10%, var(--card));
   }
-  .chart-section {
-    display: grid;
-    gap: 10px;
+  .indicator-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--muted-foreground);
+    opacity: 0.45;
+    transition: background 0.15s ease, opacity 0.15s ease;
+  }
+  .toggle-chip[aria-pressed="true"] {
+    color: var(--foreground);
+    border-color: var(--input);
+    background: var(--card);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  }
+  .toggle-chip[aria-pressed="true"] .indicator-dot {
+    background: var(--dot-light);
+    opacity: 1;
+  }
+  :global(.dark) .toggle-chip[aria-pressed="true"] .indicator-dot {
+    background: var(--dot-dark);
+  }
+
+  /* Unified Chart Panel */
+  .chart-panel {
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    box-shadow: var(--paper-shadow);
+    overflow: hidden;
   }
   .chart-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 10px 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--muted) 52%, var(--card));
   }
   .chart-skeleton {
-    height: 440px;
-    border-radius: 12px;
+    height: 460px;
     background: linear-gradient(100deg, var(--secondary) 20%, var(--accent) 50%, var(--secondary) 80%);
     background-size: 200% 100%;
     animation: skeleton-shimmer 1.6s ease-in-out infinite;
   }
   .chart-empty {
-    height: 300px;
-    display: grid;
+    min-height: 300px;
+    padding: 36px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+  }
+  .empty-icon {
+    display: inline-grid;
     place-items: center;
-    border-radius: 12px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--secondary);
     border: 1px solid var(--border);
-    background: var(--card);
+    color: var(--muted-foreground);
+  }
+  .empty-text {
+    margin: 0;
     font-size: 14px;
     color: var(--muted-foreground);
   }
@@ -619,9 +940,8 @@
     justify-content: space-between;
     gap: 12px;
     padding: 10px 14px;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--highlight) 35%, var(--border));
-    background: color-mix(in srgb, var(--highlight) 8%, var(--card));
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--highlight) 7%, var(--card));
     font-size: 12px;
   }
   .focus-body {
@@ -631,63 +951,104 @@
     gap: 8px;
     min-width: 0;
   }
+  :global(.focus-icon) {
+    color: var(--highlight);
+    flex-shrink: 0;
+  }
+  .focus-price {
+    font-weight: 500;
+  }
   .focus-reason {
     color: var(--muted-foreground);
   }
   .clear-focus {
     display: inline-grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 7px;
     color: var(--muted-foreground);
+    transition: background 0.15s ease, color 0.15s ease;
   }
+  .clear-focus:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+
+  /* 4-Layer Indicator Cards */
   .layers-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
   }
   .layer-card {
-    padding: 14px 16px;
-    border-radius: 12px;
+    padding: 16px 18px;
+    border-radius: 14px;
     background: var(--card);
     border: 1px solid var(--border);
+    box-shadow: var(--paper-shadow);
     display: grid;
-    gap: 8px;
+    gap: 10px;
+  }
+  .layer-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .layer-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent-dot);
+  }
+  :global(.dark) .layer-dot {
+    background: var(--accent-dot-dark);
   }
   .layer-label {
     font-size: 11px;
+    font-weight: 500;
     color: var(--muted-foreground);
     letter-spacing: 0.04em;
   }
   .layer-main {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 600;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
   }
   .layer-kv {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 10px;
+    gap: 8px 16px;
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
   .layer-kv div {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 4px;
+    gap: 6px;
   }
   .layer-kv dt {
     color: var(--muted-foreground);
+    font-size: 11px;
   }
   .layer-kv dd {
     margin: 0;
     font-weight: 500;
+    text-align: right;
   }
+
+  /* Signals Section */
   .signals-section {
     display: grid;
     gap: 12px;
+    margin-top: 6px;
   }
   .signals-head {
     display: flex;
@@ -697,12 +1058,12 @@
     gap: 12px;
   }
   .signals-head h2 {
-    font-family: var(--font-serif);
     font-size: 22px;
+    font-weight: 600;
     margin: 0;
   }
   .signals-hint {
-    margin: 2px 0 0;
+    margin: 3px 0 0;
     font-size: 12px;
     color: var(--muted-foreground);
   }
@@ -714,13 +1075,23 @@
   .stat-chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
+    gap: 7px;
+    padding: 5px 11px;
     border-radius: 999px;
-    background: var(--secondary);
+    background: var(--card);
     border: 1px solid var(--border);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
+  }
+  .chip-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--chip-color);
+  }
+  :global(.dark) .chip-dot {
+    background: var(--chip-dark);
   }
   .stat-kind {
     font-weight: 600;
@@ -728,11 +1099,16 @@
   .stat-val {
     color: var(--muted-foreground);
   }
+  .stat-val strong {
+    color: var(--foreground);
+    font-weight: 500;
+  }
   .signals-table-wrap {
     overflow-x: auto;
-    border-radius: 12px;
+    border-radius: 14px;
     border: 1px solid var(--border);
     background: var(--card);
+    box-shadow: var(--paper-shadow);
   }
   .signals-table {
     width: 100%;
@@ -742,7 +1118,7 @@
   }
   .signals-table th,
   .signals-table td {
-    padding: 9px 12px;
+    padding: 10px 13px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     white-space: nowrap;
@@ -751,15 +1127,22 @@
     font-size: 11px;
     font-weight: 500;
     color: var(--muted-foreground);
-    background: var(--muted);
+    background: color-mix(in srgb, var(--muted) 70%, var(--card));
   }
   .signals-table tbody tr {
     cursor: pointer;
     transition: background 0.12s ease;
   }
-  .signals-table tbody tr:hover,
+  .signals-table tbody tr:hover {
+    background: color-mix(in srgb, var(--muted) 65%, var(--card));
+  }
   .signals-table tbody tr.focused {
     background: color-mix(in srgb, var(--highlight) 8%, var(--card));
+    box-shadow: inset 3px 0 0 var(--highlight);
+  }
+  .signals-table tbody tr:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
   .signals-table tbody tr:last-child td {
     border-bottom: none;
@@ -777,17 +1160,20 @@
     white-space: normal !important;
     min-width: 220px;
     max-width: 360px;
+    line-height: 1.5;
     color: var(--muted-foreground);
   }
   .kind-tag {
-    display: inline-block;
-    padding: 2px 7px;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
+    line-height: 1;
     color: var(--tag-color);
-    background: color-mix(in srgb, var(--tag-color) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tag-color) 28%, transparent);
+    background: color-mix(in srgb, var(--tag-color) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tag-color) 26%, transparent);
   }
   :global(.dark) .kind-tag {
     color: var(--tag-dark);
@@ -795,54 +1181,143 @@
     border-color: color-mix(in srgb, var(--tag-dark) 30%, transparent);
   }
   .signals-empty {
-    padding: 28px;
+    padding: 32px;
     text-align: center;
-    border-radius: 12px;
+    border-radius: 14px;
     border: 1px solid var(--border);
     background: var(--card);
     font-size: 13px;
     color: var(--muted-foreground);
   }
-  .notice-wrap {
-    max-width: 560px;
-  }
-  .notice-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
+
   :global(.spin) {
     animation: spin 0.9s linear infinite;
   }
   @keyframes spin {
     to { transform: rotate(360deg); }
   }
+
   @media (max-width: 900px) {
     .layers-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
+  @media (max-width: 780px) {
+    .market-page {
+      padding-top: 76px;
+    }
+  }
   @media (max-width: 639px) {
     .market-page {
-      padding-top: 56px;
+      padding-top: 76px;
       gap: 16px;
     }
     .head-title-row h1 {
       font-size: 26px;
     }
+    .ticker-card {
+      padding: 14px 16px;
+      gap: 12px;
+    }
     .quote-price {
-      font-size: 24px;
+      font-size: 26px;
+    }
+    .chart-toolbar {
+      padding: 10px 12px;
     }
     .chart-skeleton {
-      height: 330px;
+      height: 340px;
     }
     .layer-card {
-      padding: 12px 14px;
+      padding: 13px 14px;
+      gap: 8px;
     }
     .layer-kv {
       grid-template-columns: 1fr;
+      gap: 5px;
     }
+
+    /* Responsive signal cards on mobile while keeping table DOM */
+    .signals-table-wrap {
+      overflow-x: visible;
+    }
+    .signals-table {
+      display: block;
+      min-width: 0;
+    }
+    .signals-table thead {
+      display: none;
+    }
+    .signals-table tbody {
+      display: block;
+    }
+    .signals-table tbody tr {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-areas:
+        "kind kind time time"
+        "price price session session"
+        "reason reason reason reason"
+        "r1 r2 r3 r4";
+      align-items: center;
+      gap: 8px 6px;
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .signals-table tbody tr:last-child {
+      border-bottom: none;
+    }
+    .signals-table tbody td {
+      padding: 0;
+      border: none;
+      white-space: normal;
+      text-align: left !important;
+    }
+    .signals-table .cell-kind {
+      grid-area: kind;
+    }
+    .signals-table .cell-time {
+      grid-area: time;
+      text-align: right !important;
+      font-size: 11px;
+      color: var(--muted-foreground);
+    }
+    .signals-table .cell-price {
+      grid-area: price;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .signals-table .cell-session {
+      grid-area: session;
+      text-align: right !important;
+      font-size: 11px;
+    }
+    .signals-table .cell-reason {
+      grid-area: reason;
+      min-width: 0;
+      max-width: none;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .signals-table .cell-ret {
+      padding: 6px 4px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--muted) 75%, var(--card));
+      text-align: center !important;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .signals-table .cell-ret::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: 2px;
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--muted-foreground);
+    }
+    .signals-table .cell-ret:nth-of-type(6) { grid-area: r1; }
+    .signals-table .cell-ret:nth-of-type(7) { grid-area: r2; }
+    .signals-table .cell-ret:nth-of-type(8) { grid-area: r3; }
+    .signals-table .cell-ret:nth-of-type(9) { grid-area: r4; }
   }
 </style>
