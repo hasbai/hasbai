@@ -46,6 +46,23 @@ describe('buildIntraday5mWindows', () => {
     expect(windows[3].startDate).toBe(windows[2].endDate);
     expect(windows[3].endDate).toBe(utcDateOffset(latestTs, -1 + 80));
   });
+
+  it('advances past empty >80-day halts using persisted catchupDate and preserves 2-day overlap once caught up', () => {
+    const recoveryNow = Date.parse('2026-09-15T05:00:00Z');
+    const lastBarTs = Date.parse('2026-06-01T16:00:00Z');
+    const tick1 = buildIntraday5mWindows(recoveryNow, 600, lastBarTs);
+    expect(tick1).toHaveLength(4);
+    expect(tick1[3].endDate < utcDateOffset(recoveryNow, 1)).toBe(true);
+
+    const tick2 = buildIntraday5mWindows(recoveryNow, 600, lastBarTs, tick1[3].endDate);
+    expect(tick2[0].startDate).toBe(tick1[3].endDate);
+    expect(tick2[tick2.length - 1].endDate).toBe(utcDateOffset(recoveryNow, 1));
+
+    const caughtUp = buildIntraday5mWindows(recoveryNow, 600, lastBarTs, utcDateOffset(recoveryNow, 0));
+    expect(caughtUp).toEqual([
+      { startDate: utcDateOffset(recoveryNow, -2), endDate: utcDateOffset(recoveryNow, 1) },
+    ]);
+  });
 });
 
 describe('computeDailyStartDate', () => {
