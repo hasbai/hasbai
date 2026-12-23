@@ -55,6 +55,111 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({...item,...value,id:value.content_id,translation:undefined,translations:translated(item).translation,tag_ids:links.filter(link=>link.article_id===item.id).map(link=>link.tag_id)}));return;
   }
   if (url.pathname === '/api/locales') {res.end(JSON.stringify({locales,available:["zh-CN","zh-TW","en-US"]}));return;}
+  if (url.pathname === '/trade-bot/api/market/overview') {
+    const baseMs = Date.parse('2026-12-22T15:00:00Z');
+    res.end(JSON.stringify({
+      ok: true,
+      generatedAt: baseMs,
+      marketOpen24x5: true,
+      watchlist: ['QQQ'],
+      tickers: [{
+        symbol: 'QQQ',
+        lastPollAt: baseMs,
+        last5mTs: baseMs,
+        last1hDir: 1,
+        lastError: null,
+        metrics: {
+          price: 518.42,
+          session: 'RTH',
+          barTs: baseMs,
+          daily: { bias: 'BULL', ema20: 512.1, ema50: 503.45, atr14: 6.24, atr14Pct: 1.2, rsi14: 61.3, prevHigh: 520.5, prevLow: 514.2, nearLevel: '昨高 520.5' },
+          h1: { superTrendDir: 1, superTrendLine: 513.8, ema20: 516.25, ema50: 512.9, adx14: 26.4, rsi14: 59.1 },
+          m15: { superTrendDir: 1, vwap24: 516.75, rsi14: 57.8, inSqueeze: false, rvol: 1.18 },
+          m5: { ret5mPct: 0.24, ret15mPct: 0.48, atr14: 0.62, rvol: 1.42, volume: 42500 },
+          spreadBps: 0.6,
+        },
+        signalStats: [
+          { kind: 'ENTRY_LONG', total: 2, evaluated: 2, wr12hPct: 100.0, avg12hPct: 0.85, wr24hPct: 50.0, avg24hPct: 0.42 },
+          { kind: 'TREND_BULL', total: 1, evaluated: 1, wr12hPct: 100.0, avg12hPct: 1.12, wr24hPct: 100.0, avg24hPct: 1.45 },
+          { kind: 'ANOMALY_UP', total: 1, evaluated: 1, wr12hPct: 100.0, avg12hPct: 0.54, wr24hPct: 100.0, avg24hPct: 0.78 },
+        ],
+      }],
+    }));
+    return;
+  }
+  if (url.pathname === '/trade-bot/api/market/chart') {
+    const symbol = (url.searchParams.get('symbol') || 'QQQ').toUpperCase();
+    const tf = url.searchParams.get('tf') || '15m';
+    const stepSec = tf === '5m' ? 300 : tf === '1h' ? 3600 : tf === '1d' ? 86400 : 900;
+    const baseSec = Math.floor(Date.parse('2026-12-20T00:00:00Z') / 1000);
+    const candles = Array.from({ length: 64 }, (_, i) => {
+      const wave = Math.sin(i / 5.5) * 2.4 + Math.cos(i / 9) * 1.1;
+      const open = Number((512 + i * 0.095 + wave).toFixed(2));
+      const close = Number((open + Math.sin(i * 1.3) * 0.85 + 0.12).toFixed(2));
+      const high = Number((Math.max(open, close) + 0.48).toFixed(2));
+      const low = Number((Math.min(open, close) - 0.42).toFixed(2));
+      const time = tf === '1d'
+        ? new Date((baseSec + (i - 63) * stepSec) * 1000).toISOString().slice(0, 10)
+        : baseSec + i * stepSec;
+      return { time, open, high, low, close, volume: 18000 + (i % 7) * 4200 };
+    });
+    const superTrend = tf === '1d' ? [] : candles.map((c, i) => ({
+      time: c.time,
+      value: Number((c.close + (i < 22 ? 1.8 : -1.9)).toFixed(2)),
+      dir: i < 22 ? -1 : 1,
+    }));
+    const vwap24 = tf === '1d' || tf === '1h' ? [] : candles.map((c, i) => ({
+      time: c.time,
+      value: Number((512 + i * 0.08 + Math.sin(i / 8) * 0.7).toFixed(2)),
+    }));
+    const ema20 = tf === '1h' || tf === '1d' ? candles.map((c) => ({ time: c.time, value: Number((c.close - 0.7).toFixed(2)) })) : [];
+    const ema50 = tf === '1h' || tf === '1d' ? candles.map((c) => ({ time: c.time, value: Number((c.close - 1.5).toFixed(2)) })) : [];
+    const sigSpecs = [
+      { id: 1, idx: 8, kind: 'TREND_BEAR', direction: -1, session: 'PRE', reason: '1H SuperTrend(10,3) 翻空，跌破防守位 514.2', r1: 0.45, r4: 0.82, r12: 0.65, r24: 0.35 },
+      { id: 2, idx: 18, kind: 'EXHAUSTION_LOW', direction: 1, session: 'RTH', reason: '15m RSI 跌至 22.8（极度超卖）且放量 RVOL=1.9x，留意反弹', r1: 0.38, r4: 0.91, r12: 1.24, r24: 1.62 },
+      { id: 3, idx: 24, kind: 'TREND_BULL', direction: 1, session: 'RTH', reason: '1H SuperTrend(10,3) 翻多，突破防守位 513.8', r1: 0.28, r4: 0.76, r12: 1.12, r24: 1.45 },
+      { id: 4, idx: 33, kind: 'ENTRY_LONG', direction: 1, session: 'RTH', reason: 'BB/KC 挤压释放，顺 1H 多头且站上 24h VWAP(515.1)', r1: 0.22, r4: 0.54, r12: 0.85, r24: 0.42 },
+      { id: 5, idx: 44, kind: 'ANOMALY_UP', direction: 1, session: 'POST', reason: '5m 急拉 +0.52% (≥2.2×ATR)，量比 RVOL=2.6x（盘面异动预警，非直接追单信号）', r1: 0.14, r4: 0.31, r12: 0.54, r24: 0.78 },
+      { id: 6, idx: 56, kind: 'EXHAUSTION_HIGH', direction: -1, session: 'RTH', reason: '15m RSI 达到 79.2（极度超买）且放量 RVOL=1.7x，慎防追高回调', r1: -0.12, r4: null, r12: null, r24: null },
+    ];
+    const signals = sigSpecs.map((s) => {
+      const c = candles[s.idx];
+      const ts = typeof c.time === 'number' ? c.time * 1000 : Date.parse(`${c.time}T15:00:00Z`);
+      return {
+        id: s.id,
+        symbol,
+        ts,
+        barTime: c.time,
+        kind: s.kind,
+        direction: s.direction,
+        session: s.session,
+        price: c.close,
+        reason: s.reason,
+        deliveryStatus: 'backfill',
+        price1h: s.r1 !== null ? Number((c.close * (1 + s.r1 * s.direction / 100)).toFixed(2)) : null,
+        ret1hPct: s.r1,
+        price4h: s.r4 !== null ? Number((c.close * (1 + s.r4 * s.direction / 100)).toFixed(2)) : null,
+        ret4hPct: s.r4,
+        price12h: s.r12 !== null ? Number((c.close * (1 + s.r12 * s.direction / 100)).toFixed(2)) : null,
+        ret12hPct: s.r12,
+        price24h: s.r24 !== null ? Number((c.close * (1 + s.r24 * s.direction / 100)).toFixed(2)) : null,
+        ret24hPct: s.r24,
+        evaluated24h: s.r24 !== null,
+      };
+    });
+    res.end(JSON.stringify({
+      ok: true,
+      symbol,
+      tf,
+      days: tf === '1d' ? 120 : tf === '1h' ? 14 : tf === '5m' ? 3 : 7,
+      barCount: candles.length,
+      candles,
+      overlays: { superTrend, vwap24, ema20, ema50 },
+      levels: { prevHigh: 520.5, prevLow: 514.2, dailyEma20: 512.1, dailyEma50: 503.45 },
+      signals,
+    }));
+    return;
+  }
   if (url.pathname === '/api/settings/locales') {
     if(req.method==='PUT')locales=(await bodyOf(req)).locales;
     res.end(JSON.stringify({locales,available:['zh-CN','zh-TW','en-US']}));return;

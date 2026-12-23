@@ -35,9 +35,13 @@
 
 ## 校验与交付
 
-修改前按 [TESTING](docs/TESTING.md) 确认本地检查、截图、迁移与交付路径。该文档统一维护本地 checks、PR 标签、Code Review 处理、直推与自动部署核验规则。应用文档不重复流程。
+修改前按 [TESTING](docs/TESTING.md) 确认本地检查、截图、迁移与交付路径。该文档统一维护本地 checks、`pnpm ship` 协议、PR 标签、Code Review 处理、直推与自动部署核验规则。应用文档不重复流程。
 
-提交前必须在本地完成受影响应用的全部 checks 与测试；线上不设单独的 `check` CI。代码变更必须走 PR；文档与 skills 非代码改动按直推规则推至 `main`。开 PR 时，由 Agent 自行判断并仅在修改涉及前端且 UI 会变化时添加 `ci:<应用>` 标签（或影响全部前端 UI 时用 `ci:all`），不改 UI 时不打标签，不得滥用扩大范围，也不得用脚本或路径规则约束标签选择。PR 描述必须写明打标或不打标的判断依据。同一功能的修改、CI 修复与 Code Review 修复留在同一个 PR 内，不反复开多个 PR。推送后必须等待 `Hasbai CI` 与 GitHub 自动 Code Review 完成，完成必要修复并逐条 resolve conversation，全部无误后再向用户汇报并请求合并。严禁自动合并或由 Agent 自行合并。必要的隔离验证、生产迁移、真实 API 核验、提交与推送属于同一次已授权交付，不另等发布授权。兼容迁移不得只交付前端。
+- 统一交付入口：`pnpm ship -- -m "<commit message>" --scope <apps|all|none> --no-merge [--branch <name>]`。先运行受影响应用检查、`pnpm check:dependencies` 与 `python3 scripts/ci/public-safety.py`，再提交推送、开/更新 PR 并并行等待 `Hasbai CI` 与自动 Code Review。
+- **严禁自动合并 PR**：Agent 交付 PR 必须带 `--no-merge`，CI 与 Review 通过并停在 `ready_to_merge` 后向用户汇报 PR 状态并**提示用户明确批准**；未收到明确批准前，严禁省略 `--no-merge` 或执行 `gh pr merge` / `--auto`。获批后再运行 `pnpm ship`（不带 `--no-merge`）合并并核验 Cloudflare 自动部署。
+- **处理审核意见必须 Resolve Conversation**：修复或回复 Codex / 人工审核意见后，必须对每条已处理的 GitHub review thread 逐条执行 Resolve Conversation（GraphQL `resolveReviewThread`），不得遗留未 resolve 对话。
+- 同一功能的修改、CI 修复与 Code Review 修复留在同一个分支与同一个 PR 内。仅在修改涉及前端且 UI 会变化时传入 `--scope <应用>`（添加 `ci:<应用>` 或 `ci:all`），不改 UI 时传 `--scope none`（不打标签），PR 描述须写明判断依据。
+- `CLAUDE.md` 是 `AGENTS.md` 的软链接，只编辑 `AGENTS.md`。
 
 ## 文档维护
 

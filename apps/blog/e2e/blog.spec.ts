@@ -514,3 +514,34 @@ test("multilingual routes, fallback, language settings and translation editing",
   await expect(notifications).toHaveCount(0);
 
 });
+
+test('market page renders TradingView chart, signal markers, filters and dark theme', async ({ page }) => {
+  await page.goto('/market');
+  const navLinks = page.getByRole('navigation', { name: '主导航' }).getByRole('link');
+  await expect(navLinks).toHaveText(['首页', '文章', '手记', '时间线', '看盘', '关于']);
+  await expect(page.getByRole('heading', { name: '看盘', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('看盘 · 北极小站');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://hasbai.xyz/market');
+  await expect(page.locator('[data-chart-ready="true"]')).toBeVisible();
+  const canvasBox = await page.locator('.chart-canvas canvas').first().boundingBox();
+  expect(canvasBox).not.toBeNull();
+  expect(canvasBox!.width).toBeGreaterThan(200);
+  expect(canvasBox!.height).toBeGreaterThan(200);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page).toHaveScreenshot('market.png', { fullPage: true });
+
+  // Switch timeframe and filter signals
+  await page.getByRole('tab', { name: '1H', exact: true }).click();
+  await expect(page.locator('[data-chart-ready="true"]')).toBeVisible();
+  await page.getByRole('tab', { name: '趋势', exact: true }).click();
+  await expect(page.locator('.signals-table tbody tr')).toHaveCount(2);
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
+  await page.getByRole('tab', { name: '15m', exact: true }).click();
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+
+  await page.getByRole('button', { name: '切换深色' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await expect(page).toHaveScreenshot('market-dark.png', { fullPage: true });
+});

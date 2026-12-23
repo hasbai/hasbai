@@ -51,6 +51,10 @@
       "binding": "AI_SERVICE",
       "service": "ai",
       "entrypoint": "InferenceService"
+    },
+    {
+      "binding": "TRADE_BOT_SERVICE",
+      "service": "trade-bot"
     }
   ],
   "r2_buckets": [

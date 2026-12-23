@@ -25,3 +25,5 @@ worker-configuration.d.ts
 worker-env.d.ts
 
 .local-tavern/
+__pycache__/
+*.pyc

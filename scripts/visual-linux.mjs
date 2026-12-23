@@ -69,8 +69,10 @@ const indexFile = join(stage, '.source-files.json');
 const previous = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : [];
 for (const path of previous) if (!files.includes(path) && !path.split('/').includes('..')) rmSync(join(stage, path), { force: true });
 for (const path of files) {
-  mkdirSync(dirname(join(stage, path)), { recursive: true });
-  cpSync(join(repo, path), join(stage, path), { force: true, dereference: false });
+  const dest = join(stage, path);
+  mkdirSync(dirname(dest), { recursive: true });
+  rmSync(dest, { force: true });
+  cpSync(join(repo, path), dest, { force: true, dereference: false });
 }
 writeFileSync(indexFile, JSON.stringify(files));
 const localRoot = join(stage, 'apps', app, '.local-visual');
