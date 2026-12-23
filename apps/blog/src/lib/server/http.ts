@@ -6,6 +6,7 @@ import { PublicCacheError } from "./public-snapshot";
 import { publicRoutes } from "./public-routes";
 import { contentRoutes } from "./content-routes";
 import { imageRoutes } from "./images";
+import { marketRoutes } from "./market-routes";
 
 export type BlogBindings = { platform?: App.Platform };
 
@@ -51,6 +52,7 @@ blogHttp.all("/api/mcp", (c) =>
 );
 blogHttp.route("/", imageRoutes);
 blogHttp.route("/", contentRoutes);
+blogHttp.route("/", marketRoutes);
 blogHttp.route("/", publicRoutes);
 blogHttp.all("/api/version", (c) =>
   c.json({ message: "Method not allowed" }, 405, { Allow: "GET, HEAD" }),

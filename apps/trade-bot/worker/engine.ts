@@ -7,10 +7,12 @@ import {
   areAllTickersBootstrapped,
   backfillSignalOutcomes,
   commitEvaluation,
-  getBars1dStats,
-  getBars5mStats,
   getEnabledTickers,
+  getLatestBar1dDate,
+  getLatestBar5mTs,
   getNextBar5mTs,
+  hasBootstrapBars1d,
+  hasBootstrapBars5m,
   listPendingSignals,
   loadRecentBars1d,
   loadRecentBars5m,
@@ -26,7 +28,9 @@ import {
 import { fetchDailyEod, fetchIntraday5m, fetchSnapshot, TiingoError, type Bar, type QuoteSnapshot } from './tiingo';
 
 const DAY_MS = 86_400_000;
-const LOOKBACK_5M_MS = 14 * DAY_MS;
+const BOOTSTRAP_LOOKBACK_5M_MS = 14 * DAY_MS;
+const EVAL_LOOKBACK_5M_MS = 7 * DAY_MS;
+const STEADY_UPSERT_OVERLAP_MS = 15 * 60_000;
 const MAX_INTRADAY_WINDOW_DAYS = 20;
 const MAX_CATCHUP_WINDOWS_PER_TICK = 4;
 const EVAL_CHUNK_MS = 7 * DAY_MS;
@@ -36,20 +40,27 @@ const PENDING_DELIVERY_TTL_MS = 6 * 3_600_000;
 
 export function buildIntraday5mWindows(
   now: number,
-  prevCount5m: number,
+  prevCountOrNeedsBootstrap: number | boolean,
   latestBar5mTs: number | null,
   catchupDate?: string | null,
 ): Array<{ startDate: string; endDate: string }> {
   const tomorrowUtc = utcDateOffset(now, 1);
   const bootstrapStart = utcDateOffset(now, -14);
   const defaultStart = utcDateOffset(now, -2);
+  const needsBootstrap =
+    typeof prevCountOrNeedsBootstrap === 'boolean'
+      ? prevCountOrNeedsBootstrap
+      : prevCountOrNeedsBootstrap < 500;
 
   let baseStart: string;
-  if (prevCount5m < 500 || latestBar5mTs === null) {
+  if (needsBootstrap || latestBar5mTs === null) {
     baseStart =
       latestBar5mTs !== null && utcDateOffset(latestBar5mTs, -1) < bootstrapStart
         ? utcDateOffset(latestBar5mTs, -1)
         : bootstrapStart;
+  } else if (now - latestBar5mTs < DAY_MS) {
+    // Steady-state polling: fetch only from just before the latest persisted bar.
+    baseStart = utcDateOffset(latestBar5mTs - STEADY_UPSERT_OVERLAP_MS, 0);
   } else {
     const resumeStart = utcDateOffset(latestBar5mTs, -1);
     baseStart = resumeStart < defaultStart ? resumeStart : defaultStart;
@@ -77,6 +88,16 @@ export function buildIntraday5mWindows(
     cursorMs = nextMs;
   }
   return windows;
+}
+
+export function filterBarsForUpsert(
+  bars: Bar[],
+  latestBar5mTs: number | null,
+  isOutageCatchup: boolean,
+): Bar[] {
+  if (bars.length === 0 || isOutageCatchup || latestBar5mTs === null) return bars;
+  const minTs = latestBar5mTs - STEADY_UPSERT_OVERLAP_MS;
+  return bars.filter((b) => b.ts >= minTs);
 }
 
 export function computeDailyStartDate(now: number, _prevCount1d: number, latestDate: string | null): string {
@@ -196,25 +217,36 @@ async function tickTicker(
 
   let bars5mFetched = 0;
   let dailyFetched = 0;
+  let releasePollAt: number | undefined;
 
   try {
     const stateRow = await readTickerState(db, symbol);
     const prevMetrics = parseJson<TickerMetricsSnapshot | null>(stateRow?.metrics_json ?? null, null);
     let previousMetricsJson = stateRow?.metrics_json ?? null;
-    const [stats5m, stats1d] = await Promise.all([
-      getBars5mStats(db, symbol),
-      getBars1dStats(db, symbol),
-    ]);
+    const isInitialBootstrap = (stateRow?.last_5m_ts ?? 0) === 0;
+    const latestBar5mTs = await getLatestBar5mTs(db, symbol);
+    const needsBootstrap = isInitialBootstrap ? !(await hasBootstrapBars5m(db, symbol, 500)) : false;
+    const isOutageCatchup =
+      needsBootstrap
+      || latestBar5mTs === null
+      || now - latestBar5mTs >= DAY_MS
+      || Boolean(prevMetrics?.intradayCatchupDate);
 
     const windows = buildIntraday5mWindows(
       now,
-      stats5m.count,
-      stats5m.latestTs,
+      needsBootstrap,
+      latestBar5mTs,
       prevMetrics?.intradayCatchupDate ?? null,
     );
+    let maxIncoming5mTs = 0;
     for (const w of windows) {
       const incoming5m = await fetchIntraday5m(baseUrl, tiingoKey, symbol, w.startDate, w.endDate);
-      await upsertBars5m(db, symbol, incoming5m);
+      if (incoming5m.length > 0) {
+        const tailTs = incoming5m[incoming5m.length - 1].ts;
+        if (tailTs > maxIncoming5mTs) maxIncoming5mTs = tailTs;
+      }
+      const barsToWrite = filterBarsForUpsert(incoming5m, latestBar5mTs, isOutageCatchup);
+      await upsertBars5m(db, symbol, barsToWrite);
       bars5mFetched += incoming5m.length;
       if (w.endDate < tomorrowUtc) {
         previousMetricsJson = await saveIntradayCatchupDate(
@@ -248,25 +280,16 @@ async function tickTicker(
     }
 
     let lastDailyFetchDate = stateRow?.last_daily_fetch_date ?? null;
-    if (stats1d.count < 60 || lastDailyFetchDate !== todayUtc) {
-      const dailyStart = computeDailyStartDate(now, stats1d.count, stats1d.latestDate);
+    if (lastDailyFetchDate !== todayUtc) {
+      const [latestDailyDate, hasDaily60] = await Promise.all([
+        getLatestBar1dDate(db, symbol),
+        hasBootstrapBars1d(db, symbol, 60),
+      ]);
+      const dailyStart = computeDailyStartDate(now, hasDaily60 ? 60 : 0, latestDailyDate);
       const incoming1d = await fetchDailyEod(baseUrl, tiingoKey, symbol, dailyStart);
       await upsertBars1d(db, symbol, incoming1d);
       dailyFetched = incoming1d.length;
       lastDailyFetchDate = todayUtc;
-    }
-
-    let snapshot: QuoteSnapshot | null = parseJson<QuoteSnapshot | null>(stateRow?.snapshot_json ?? null, null);
-    try {
-      const fresh = await fetchSnapshot(baseUrl, tiingoKey, symbol);
-      if (fresh) snapshot = fresh;
-    } catch (snapError) {
-      console.warn({
-        event: 'tiingo_snapshot_failed',
-        symbol,
-        code: snapError instanceof TiingoError ? snapError.code : 'unknown',
-        status: snapError instanceof TiingoError ? snapError.status : undefined,
-      });
     }
 
     let cursorState: TickerEvalState = stateRow
@@ -282,14 +305,76 @@ async function tickTicker(
       : emptyEvalState();
 
     const bootstrapped = cursorState.last5mTs === 0;
-    const dailySinceDate = utcDateOffset(bootstrapped ? now : Math.min(cursorState.last5mTs, now), -120);
+    const latestKnown5mTs = Math.max(latestBar5mTs ?? 0, maxIncoming5mTs);
+
+    const flushPendingAlerts = async (): Promise<number> => {
+      if (!shouldNotify) return 0;
+      let sent = 0;
+      const pending = await listPendingSignals(db, symbol);
+      let rateLimitedUntil = 0;
+      for (const item of pending) {
+        if (now - item.createdAt > PENDING_DELIVERY_TTL_MS) {
+          await updateSignalDeliveryStatus(db, item.id, 'expired');
+          continue;
+        }
+        if (item.retryAfterMs !== null && item.retryAfterMs > now) {
+          continue;
+        }
+        if (rateLimitedUntil > now) {
+          await updateSignalDeliveryStatus(db, item.id, `retry:${rateLimitedUntil}`);
+          continue;
+        }
+        const text = formatSignalMessage(item.signal, displayTz);
+        const delivery = await sendTelegramAlert({ botToken: telegramToken, chatId: telegramChatId }, text);
+        if (delivery.status === 'retry') {
+          const nextRetryAt = now + delivery.retryAfterSeconds * 1000;
+          rateLimitedUntil = Math.max(rateLimitedUntil, nextRetryAt);
+          await updateSignalDeliveryStatus(db, item.id, `retry:${nextRetryAt}`);
+        } else {
+          await updateSignalDeliveryStatus(db, item.id, delivery.status);
+          if (delivery.ok) sent++;
+        }
+      }
+      return sent;
+    };
+
+    // Short-circuit idle ticks when no new 5m bar arrived and daily bars were not refreshed.
+    if (!bootstrapped && latestKnown5mTs <= cursorState.last5mTs && dailyFetched === 0) {
+      const signalsSent = await flushPendingAlerts();
+      releasePollAt = now;
+      return {
+        symbol,
+        ok: true,
+        bars5mFetched,
+        dailyFetched,
+        signalsEmitted: 0,
+        signalsSent,
+        outcomesUpdated: 0,
+        bootstrapped: false,
+      };
+    }
+
+    let snapshot: QuoteSnapshot | null = parseJson<QuoteSnapshot | null>(stateRow?.snapshot_json ?? null, null);
+    try {
+      const fresh = await fetchSnapshot(baseUrl, tiingoKey, symbol);
+      if (fresh) snapshot = fresh;
+    } catch (snapError) {
+      console.warn({
+        event: 'tiingo_snapshot_failed',
+        symbol,
+        code: snapError instanceof TiingoError ? snapError.code : 'unknown',
+        status: snapError instanceof TiingoError ? snapError.status : undefined,
+      });
+    }
+
+    const dailySinceDate = utcDateOffset(bootstrapped ? now : Math.min(cursorState.last5mTs, now), -100);
     const bars1d = await loadRecentBars1d(db, symbol, dailySinceDate);
     let totalSignalsEmitted = 0;
     let latestChunkBars5m: Bar[] = [];
     let leaseLost = false;
 
     if (bootstrapped) {
-      const bars5m = await loadRecentBars5m(db, symbol, now - LOOKBACK_5M_MS);
+      const bars5m = await loadRecentBars5m(db, symbol, now - BOOTSTRAP_LOOKBACK_5M_MS);
       const { signals, nextState, metrics } = evaluateMarket({
         symbol,
         bars5m,
@@ -314,7 +399,7 @@ async function tickTicker(
       latestChunkBars5m = bars5m;
     } else {
       for (let chunk = 0; chunk < MAX_EVAL_CHUNKS_PER_TICK; chunk++) {
-        const sinceTs = cursorState.last5mTs - LOOKBACK_5M_MS;
+        const sinceTs = cursorState.last5mTs - EVAL_LOOKBACK_5M_MS;
         let targetEndTs = cursorState.last5mTs + EVAL_CHUNK_MS;
         let isFinalChunk = targetEndTs >= now;
         let chunkBars = await loadRecentBars5m(db, symbol, sinceTs, isFinalChunk ? undefined : targetEndTs);
@@ -380,35 +465,7 @@ async function tickTicker(
       };
     }
 
-    let signalsSent = 0;
-    if (shouldNotify) {
-      const pending = await listPendingSignals(db, symbol);
-      let rateLimitedUntil = 0;
-      for (const item of pending) {
-        if (now - item.createdAt > PENDING_DELIVERY_TTL_MS) {
-          await updateSignalDeliveryStatus(db, item.id, 'expired');
-          continue;
-        }
-        if (item.retryAfterMs !== null && item.retryAfterMs > now) {
-          continue;
-        }
-        if (rateLimitedUntil > now) {
-          await updateSignalDeliveryStatus(db, item.id, `retry:${rateLimitedUntil}`);
-          continue;
-        }
-        const text = formatSignalMessage(item.signal, displayTz);
-        const delivery = await sendTelegramAlert({ botToken: telegramToken, chatId: telegramChatId }, text);
-        if (delivery.status === 'retry') {
-          const nextRetryAt = now + delivery.retryAfterSeconds * 1000;
-          rateLimitedUntil = Math.max(rateLimitedUntil, nextRetryAt);
-          await updateSignalDeliveryStatus(db, item.id, `retry:${nextRetryAt}`);
-        } else {
-          await updateSignalDeliveryStatus(db, item.id, delivery.status);
-          if (delivery.ok) signalsSent++;
-        }
-      }
-    }
-
+    const signalsSent = await flushPendingAlerts();
     const outcomesUpdated = await backfillSignalOutcomes(db, symbol, latestChunkBars5m);
 
     return {
@@ -442,6 +499,6 @@ async function tickTicker(
       error: safeError,
     };
   } finally {
-    await releaseTickerLease(db, symbol, leaseOwner).catch(() => {});
+    await releaseTickerLease(db, symbol, leaseOwner, releasePollAt).catch(() => {});
   }
 }

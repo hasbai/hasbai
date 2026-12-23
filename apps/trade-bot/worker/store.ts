@@ -110,38 +110,51 @@ export async function getEnabledTickers(db: D1Database, defaultTickersCsv: strin
   return seeded.results.map((r) => r.symbol);
 }
 
-export async function getBars5mStats(
-  db: D1Database,
-  symbol: string,
-): Promise<{ count: number; latestTs: number | null }> {
+export async function getLatestBar5mTs(db: D1Database, symbol: string): Promise<number | null> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS c, MAX(ts) AS max_ts FROM bars_5m WHERE symbol = ?')
+    .prepare('SELECT ts FROM bars_5m WHERE symbol = ? ORDER BY ts DESC LIMIT 1')
     .bind(symbol)
-    .first<{ c: number; max_ts: number | null }>();
-  return {
-    count: row?.c ?? 0,
-    latestTs: typeof row?.max_ts === 'number' ? row.max_ts : null,
-  };
+    .first<{ ts: number }>();
+  return typeof row?.ts === 'number' ? row.ts : null;
 }
 
-export async function getBars1dStats(
-  db: D1Database,
-  symbol: string,
-): Promise<{ count: number; latestDate: string | null }> {
+export async function hasBootstrapBars5m(db: D1Database, symbol: string, minCount = 500): Promise<boolean> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS c, MAX(date) AS max_date FROM bars_1d WHERE symbol = ?')
+    .prepare('SELECT 1 AS ok FROM bars_5m WHERE symbol = ? LIMIT 1 OFFSET ?')
+    .bind(symbol, Math.max(0, minCount - 1))
+    .first<{ ok: number }>();
+  return row?.ok === 1;
+}
+
+export async function getLatestBar1dDate(db: D1Database, symbol: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT date FROM bars_1d WHERE symbol = ? ORDER BY date DESC LIMIT 1')
     .bind(symbol)
-    .first<{ c: number; max_date: string | null }>();
-  return {
-    count: row?.c ?? 0,
-    latestDate: typeof row?.max_date === 'string' ? row.max_date : null,
-  };
+    .first<{ date: string }>();
+  return typeof row?.date === 'string' ? row.date : null;
+}
+
+export async function hasBootstrapBars1d(db: D1Database, symbol: string, minCount = 60): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 AS ok FROM bars_1d WHERE symbol = ? LIMIT 1 OFFSET ?')
+    .bind(symbol, Math.max(0, minCount - 1))
+    .first<{ ok: number }>();
+  return row?.ok === 1;
 }
 
 export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]): Promise<void> {
   if (bars.length === 0) return;
   const stmt = db.prepare(
-    'INSERT OR REPLACE INTO bars_5m (symbol, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO bars_5m (symbol, ts, open, high, low, close, volume)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(symbol, ts) DO UPDATE SET
+       open = excluded.open,
+       high = excluded.high,
+       low = excluded.low,
+       close = excluded.close,
+       volume = excluded.volume
+     WHERE open != excluded.open OR high != excluded.high OR low != excluded.low
+       OR close != excluded.close OR volume != excluded.volume`,
   );
   await execBatched(
     db,
@@ -152,7 +165,16 @@ export async function upsertBars5m(db: D1Database, symbol: string, bars: Bar[]):
 export async function upsertBars1d(db: D1Database, symbol: string, bars: DailyBar[]): Promise<void> {
   if (bars.length === 0) return;
   const stmt = db.prepare(
-    'INSERT OR REPLACE INTO bars_1d (symbol, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO bars_1d (symbol, date, open, high, low, close, volume)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(symbol, date) DO UPDATE SET
+       open = excluded.open,
+       high = excluded.high,
+       low = excluded.low,
+       close = excluded.close,
+       volume = excluded.volume
+     WHERE open != excluded.open OR high != excluded.high OR low != excluded.low
+       OR close != excluded.close OR volume != excluded.volume`,
   );
   await execBatched(
     db,
@@ -208,6 +230,17 @@ export async function acquireTickerLease(
   now: number,
   ttlMs: number,
 ): Promise<boolean> {
+  // Fast path: update existing row without incurring an extra INSERT OR IGNORE write.
+  const first = await db
+    .prepare(
+      `UPDATE ticker_state
+      SET lease_owner = ?, lease_until = ?
+      WHERE symbol = ? AND (lease_owner IS NULL OR lease_until < ?)`,
+    )
+    .bind(owner, now + ttlMs, symbol, now)
+    .run();
+  if ((first.meta?.changes ?? 0) === 1) return true;
+
   const results = await db.batch([
     db
       .prepare(
@@ -229,7 +262,21 @@ export async function acquireTickerLease(
   return (results[1].meta?.changes ?? 0) === 1;
 }
 
-export async function releaseTickerLease(db: D1Database, symbol: string, owner: string): Promise<void> {
+export async function releaseTickerLease(
+  db: D1Database,
+  symbol: string,
+  owner: string,
+  lastPollAt?: number,
+): Promise<void> {
+  if (lastPollAt !== undefined) {
+    await db
+      .prepare(
+        'UPDATE ticker_state SET lease_owner = NULL, lease_until = 0, last_poll_at = ? WHERE symbol = ? AND lease_owner = ?',
+      )
+      .bind(lastPollAt, symbol, owner)
+      .run();
+    return;
+  }
   await db
     .prepare('UPDATE ticker_state SET lease_owner = NULL, lease_until = 0 WHERE symbol = ? AND lease_owner = ?')
     .bind(symbol, owner)
@@ -259,6 +306,7 @@ export async function loadRecentBars1d(
   db: D1Database,
   symbol: string,
   sinceDate?: string,
+  limit = 65,
 ): Promise<DailyBar[]> {
   if (sinceDate) {
     const res = await db
@@ -268,8 +316,8 @@ export async function loadRecentBars1d(
     return res.results;
   }
   const res = await db
-    .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? ORDER BY date DESC LIMIT 120')
-    .bind(symbol)
+    .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? ORDER BY date DESC LIMIT ?')
+    .bind(symbol, limit)
     .all<DailyBar>();
   return [...res.results].reverse();
 }

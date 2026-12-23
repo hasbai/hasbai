@@ -5,7 +5,9 @@
 ## 架构与约束
 
 - **调度**：Cron Trigger `*/5 * * * *` 驱动 `tickAll()`。美东周五 `20:05` 至周日 `19:55` 自动跳过外部请求。
-- **无管理令牌**：仅公开 `GET /health` 返回聚合健康状态（不含密钥或敏感信息），不暴露未鉴权写接口。
+- **无管理令牌**：仅公开只读 `GET /health` 与 `GET /api/market/{overview,chart,signals}`（Edge 缓存 60s，不含密钥或内部 SuperTrend 种子），不暴露未鉴权写接口。
+- **D1 读写优化**：`0003_optimize_indexes.sql` 移除冗余 `bars_5m_symbol_ts_idx`（复用主键 `(symbol, ts)` B-tree），新增待投递部分索引 `signals_pending_idx`；稳态轮询仅拉取与写入最近重叠窗口（`ON CONFLICT ... DO UPDATE ... WHERE` 仅在数值变更时写盘），使用 `ORDER BY ... DESC LIMIT 1` 替代全表 `COUNT(*)`，无新 K 线时短路跳过重算。
+- **历史信号一次性回填**：`node scripts/backfill-signals.mjs --remote`（可先用 `--local --persist-to <dir>` 或 `--dry-run` 验证）以 `delivery_status = 'backfill'` 幂等写入最近信号与前向收益，不会触发 Telegram 补发。
 - **不接管 Webhook**：复用 `saki_main_bot` 时仅做单向 `sendMessage` 推送，**严禁调用 `setWebhook`**（Webhook 归属 `tavern.hasbai.xyz`）。
 - **Secrets Store 共享复用**（`default_secrets_store`）：
   - `TIINGO_API_KEY`

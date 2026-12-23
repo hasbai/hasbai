@@ -41,6 +41,7 @@
     { href: "/articles", label: t("文章") },
     { href: "/notes", label: t("手记") },
     { href: "/timeline", label: t("时间线") },
+    { href: "/market", label: t("看盘") },
     { href: "/about", label: t("关于") },
   ]);
   function current(href: string) {
