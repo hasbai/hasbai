@@ -547,4 +547,16 @@ test('market page renders TradingView chart, signal markers, filters and dark th
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(page).toHaveScreenshot('market-dark.png', { fullPage: true });
+  await page.getByRole('button', { name: '切换浅色' }).click();
+
+  // Verify errors use the unified Notifications component instead of an inline Notice box
+  await page.route('**/api/market/overview', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '行情数据暂时不可用' }) }),
+  );
+  await page.getByRole('button', { name: '刷新', exact: true }).click();
+  const notifications = page.getByRole('region', { name: '消息提示' });
+  await expect(notifications.getByRole('alert')).toContainText('行情数据暂时不可用');
+  await expect(page.locator('main [role="alert"]')).toHaveCount(0);
+  await page.getByRole('button', { name: '关闭提示' }).click();
+  await expect(notifications).toHaveCount(0);
 });

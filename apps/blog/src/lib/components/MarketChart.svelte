@@ -31,6 +31,7 @@
     showLevels = true,
     showSignals = true,
     focusedSignal = null,
+    embedded = false,
     onSelectSignal,
   }: {
     candles: ChartCandle[];
@@ -48,6 +49,7 @@
     showLevels?: boolean;
     showSignals?: boolean;
     focusedSignal?: MarketSignal | null;
+    embedded?: boolean;
     onSelectSignal?: (signal: MarketSignal) => void;
   } = $props();
 
@@ -461,7 +463,7 @@
   });
 </script>
 
-<div class="chart-shell">
+<div class="chart-shell" class:embedded>
   {#if activeCandle}
     <div class="chart-legend" aria-live="off">
       <span class="ohlc-group">
@@ -496,11 +498,15 @@
   .chart-shell {
     position: relative;
     width: 100%;
-    height: 440px;
+    height: 460px;
     border-radius: 12px;
     overflow: hidden;
     background: var(--card);
     border: 1px solid var(--border);
+  }
+  .chart-shell.embedded {
+    border: none;
+    border-radius: 0;
   }
   .chart-canvas {
     width: 100%;
@@ -533,9 +539,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 3px 8px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--card) 84%, transparent);
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--card) 86%, transparent);
+    backdrop-filter: blur(8px);
+    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   }
   .ohlc-group strong {
     color: var(--foreground);
@@ -568,7 +576,7 @@
   }
   @media (max-width: 639px) {
     .chart-shell {
-      height: 330px;
+      height: 340px;
     }
     .chart-legend {
       top: 6px;

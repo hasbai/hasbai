@@ -204,4 +204,14 @@ test('matchTriggerPath and selectTriggeredWorkers match Hasbai Cloudflare Builds
     selectTriggeredWorkers(['packages/ui/src/button.svelte'], triggersByWorker).triggered.map(w => w.worker),
     ['blog', 'trade-bot'],
   );
+
+  const missingTrigger = selectTriggeredWorkers(
+    ['apps/trade-bot/worker/market.ts', 'apps/ai/worker/index.ts'],
+    { blog: triggersByWorker.blog, 'trade-bot': [], ai: [] },
+  );
+  assert.deepEqual(missingTrigger.triggered, []);
+  assert.deepEqual(missingTrigger.manualNotes, [
+    'ai: no Cloudflare Git trigger configured; deploy manually with pnpm --filter ai-service exec wrangler deploy',
+    'trade-bot: no Cloudflare Git trigger configured; deploy manually with pnpm --filter trade-bot exec wrangler deploy',
+  ]);
 });
