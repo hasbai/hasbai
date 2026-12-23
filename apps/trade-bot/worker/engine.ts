@@ -3,27 +3,34 @@ import { readSecret } from './secrets';
 import { isMarketOpen24x5, utcDateOffset } from './session';
 import { emptyEvalState, evaluateMarket, type TickerEvalState } from './signals';
 import {
+  acquireTickerLease,
+  areAllTickersBootstrapped,
   backfillSignalOutcomes,
   commitEvaluation,
   countBars1d,
   getBars5mStats,
   getEnabledTickers,
+  getNextBar5mTs,
   listPendingSignals,
   loadRecentBars1d,
   loadRecentBars5m,
   parseJson,
   readTickerState,
   recordTickerError,
+  releaseTickerLease,
   updateSignalDeliveryStatus,
   upsertBars1d,
   upsertBars5m,
 } from './store';
-import { fetchDailyEod, fetchIntraday5m, fetchSnapshot, TiingoError, type QuoteSnapshot } from './tiingo';
+import { fetchDailyEod, fetchIntraday5m, fetchSnapshot, TiingoError, type Bar, type QuoteSnapshot } from './tiingo';
 
 const DAY_MS = 86_400_000;
 const LOOKBACK_5M_MS = 14 * DAY_MS;
 const MAX_INTRADAY_WINDOW_DAYS = 20;
 const MAX_CATCHUP_WINDOWS_PER_TICK = 4;
+const EVAL_CHUNK_MS = 7 * DAY_MS;
+const MAX_EVAL_CHUNKS_PER_TICK = 4;
+const LEASE_TTL_MS = 4 * 60_000;
 const PENDING_DELIVERY_TTL_MS = 6 * 3_600_000;
 
 export function buildIntraday5mWindows(
@@ -68,6 +75,7 @@ export function buildIntraday5mWindows(
 export type TickTickerResult = {
   symbol: string;
   ok: boolean;
+  skipped?: 'locked';
   bars5mFetched: number;
   dailyFetched: number;
   signalsEmitted: number;
@@ -104,21 +112,20 @@ export async function tickAll(
   if (symbols.length === 0) {
     return { ok: true, skipped: 'no_enabled_tickers', now, results: [] };
   }
-  const states = await Promise.all(symbols.map((sym) => readTickerState(env.DB, sym)));
-  const allBootstrapped = states.every((s) => (s?.last_5m_ts ?? 0) > 0);
 
-  if (!opts?.force && !isMarketOpen24x5(now) && allBootstrapped) {
-    return { ok: true, skipped: 'market_closed', now, results: [] };
+  if (!opts?.force && !isMarketOpen24x5(now)) {
+    const allBootstrapped = await areAllTickersBootstrapped(env.DB, symbols);
+    if (allBootstrapped) {
+      return { ok: true, skipped: 'market_closed', now, results: [] };
+    }
   }
 
   const todayUtc = utcDateOffset(now, 0);
   const tomorrowUtc = utcDateOffset(now, 1);
   const results: TickTickerResult[] = [];
 
-  for (let idx = 0; idx < symbols.length; idx++) {
-    const symbol = symbols[idx];
-    const stateRow = states[idx];
-    const result = await tickTicker(env.DB, symbol, stateRow, {
+  for (const symbol of symbols) {
+    const result = await tickTicker(env.DB, symbol, {
       baseUrl,
       tiingoKey,
       telegramToken,
@@ -142,7 +149,6 @@ export async function tickAll(
 async function tickTicker(
   db: D1Database,
   symbol: string,
-  stateRow: Awaited<ReturnType<typeof readTickerState>>,
   ctx: {
     baseUrl: string;
     tiingoKey: string;
@@ -156,10 +162,27 @@ async function tickTicker(
   },
 ): Promise<TickTickerResult> {
   const { baseUrl, tiingoKey, telegramToken, telegramChatId, displayTz, now, todayUtc, tomorrowUtc, shouldNotify } = ctx;
+  const leaseOwner = crypto.randomUUID();
+  const acquired = await acquireTickerLease(db, symbol, leaseOwner, now, LEASE_TTL_MS);
+  if (!acquired) {
+    return {
+      symbol,
+      ok: true,
+      skipped: 'locked',
+      bars5mFetched: 0,
+      dailyFetched: 0,
+      signalsEmitted: 0,
+      signalsSent: 0,
+      outcomesUpdated: 0,
+      bootstrapped: false,
+    };
+  }
+
   let bars5mFetched = 0;
   let dailyFetched = 0;
 
   try {
+    const stateRow = await readTickerState(db, symbol);
     const [stats5m, prevCount1d] = await Promise.all([
       getBars5mStats(db, symbol),
       countBars1d(db, symbol),
@@ -207,7 +230,7 @@ async function tickTicker(
       });
     }
 
-    const prevEvalState: TickerEvalState = stateRow
+    let cursorState: TickerEvalState = stateRow
       ? {
           last5mTs: stateRow.last_5m_ts,
           last15mTs: stateRow.last_15m_ts,
@@ -217,32 +240,104 @@ async function tickTicker(
         }
       : emptyEvalState();
 
-    const bootstrapped = prevEvalState.last5mTs === 0;
-    const [bars5m, bars1d] = await Promise.all([
-      loadRecentBars5m(db, symbol, now - LOOKBACK_5M_MS),
-      loadRecentBars1d(db, symbol),
-    ]);
+    const bootstrapped = cursorState.last5mTs === 0;
+    const bars1d = await loadRecentBars1d(db, symbol);
+    let previousMetricsJson = stateRow?.metrics_json ?? null;
+    let totalSignalsEmitted = 0;
+    let latestChunkBars5m: Bar[] = [];
+    let leaseLost = false;
 
-    const { signals, nextState, metrics } = evaluateMarket({
-      symbol,
-      bars5m,
-      bars1d,
-      snapshot,
-      prevState: prevEvalState,
-    });
+    if (bootstrapped) {
+      const bars5m = await loadRecentBars5m(db, symbol, now - LOOKBACK_5M_MS);
+      const { signals, nextState, metrics } = evaluateMarket({
+        symbol,
+        bars5m,
+        bars1d,
+        snapshot,
+        prevState: cursorState,
+      });
+      const committed = await commitEvaluation(db, {
+        symbol,
+        state: nextState,
+        lastDailyFetchDate,
+        lastPollAt: now,
+        snapshot,
+        metrics,
+        previousMetricsJson,
+        signals,
+        initialDeliveryStatus: shouldNotify ? 'pending' : 'dry_run',
+        now,
+        leaseOwner,
+      });
+      if (!committed) leaseLost = true;
+      latestChunkBars5m = bars5m;
+    } else {
+      for (let chunk = 0; chunk < MAX_EVAL_CHUNKS_PER_TICK; chunk++) {
+        const sinceTs = cursorState.last5mTs - LOOKBACK_5M_MS;
+        let targetEndTs = cursorState.last5mTs + EVAL_CHUNK_MS;
+        let isFinalChunk = targetEndTs >= now;
+        let chunkBars = await loadRecentBars5m(db, symbol, sinceTs, isFinalChunk ? undefined : targetEndTs);
 
-    await commitEvaluation(db, {
-      symbol,
-      state: nextState,
-      lastDailyFetchDate,
-      lastPollAt: now,
-      snapshot,
-      metrics,
-      previousMetricsJson: stateRow?.metrics_json ?? null,
-      signals,
-      initialDeliveryStatus: shouldNotify ? 'pending' : 'dry_run',
-      now,
-    });
+        if (!isFinalChunk && (chunkBars.length === 0 || chunkBars[chunkBars.length - 1].ts <= cursorState.last5mTs)) {
+          const nextTs = await getNextBar5mTs(db, symbol, cursorState.last5mTs);
+          if (nextTs === null) {
+            isFinalChunk = true;
+            chunkBars = await loadRecentBars5m(db, symbol, sinceTs);
+          } else {
+            targetEndTs = nextTs + EVAL_CHUNK_MS;
+            isFinalChunk = targetEndTs >= now;
+            chunkBars = await loadRecentBars5m(db, symbol, sinceTs, isFinalChunk ? undefined : targetEndTs);
+          }
+        }
+
+        const { signals, nextState, metrics } = evaluateMarket({
+          symbol,
+          bars5m: chunkBars,
+          bars1d,
+          snapshot,
+          prevState: cursorState,
+        });
+        const committed = await commitEvaluation(db, {
+          symbol,
+          state: nextState,
+          lastDailyFetchDate,
+          lastPollAt: now,
+          snapshot,
+          metrics,
+          previousMetricsJson,
+          signals,
+          initialDeliveryStatus: shouldNotify ? 'pending' : 'dry_run',
+          now,
+          leaseOwner,
+        });
+        if (!committed) {
+          leaseLost = true;
+          break;
+        }
+        totalSignalsEmitted += signals.length;
+        latestChunkBars5m = chunkBars;
+        previousMetricsJson = metrics ? JSON.stringify(metrics) : previousMetricsJson;
+        cursorState = nextState;
+
+        if (isFinalChunk) break;
+        const moreTs = await getNextBar5mTs(db, symbol, cursorState.last5mTs);
+        if (moreTs === null) break;
+      }
+    }
+
+    if (leaseLost) {
+      return {
+        symbol,
+        ok: true,
+        skipped: 'locked',
+        bars5mFetched,
+        dailyFetched,
+        signalsEmitted: totalSignalsEmitted,
+        signalsSent: 0,
+        outcomesUpdated: 0,
+        bootstrapped,
+      };
+    }
 
     let signalsSent = 0;
     if (shouldNotify) {
@@ -273,14 +368,14 @@ async function tickTicker(
       }
     }
 
-    const outcomesUpdated = await backfillSignalOutcomes(db, symbol, bars5m);
+    const outcomesUpdated = await backfillSignalOutcomes(db, symbol, latestChunkBars5m);
 
     return {
       symbol,
       ok: true,
       bars5mFetched,
       dailyFetched,
-      signalsEmitted: signals.length,
+      signalsEmitted: totalSignalsEmitted,
       signalsSent,
       outcomesUpdated,
       bootstrapped,
@@ -293,7 +388,7 @@ async function tickTicker(
           ? error.name
           : 'unknown_error';
     console.warn({ event: 'trade_bot_ticker_error', symbol, error: safeError });
-    await recordTickerError(db, symbol, now, safeError);
+    await recordTickerError(db, symbol, now, safeError, leaseOwner);
     return {
       symbol,
       ok: false,
@@ -305,5 +400,7 @@ async function tickTicker(
       bootstrapped: false,
       error: safeError,
     };
+  } finally {
+    await releaseTickerLease(db, symbol, leaseOwner).catch(() => {});
   }
 }

@@ -151,12 +151,80 @@ export async function upsertBars1d(db: D1Database, symbol: string, bars: DailyBa
   );
 }
 
-export async function loadRecentBars5m(db: D1Database, symbol: string, sinceTs: number): Promise<Bar[]> {
+export async function loadRecentBars5m(
+  db: D1Database,
+  symbol: string,
+  sinceTs: number,
+  untilTs?: number,
+): Promise<Bar[]> {
+  if (untilTs !== undefined) {
+    const res = await db
+      .prepare(
+        'SELECT ts, open, high, low, close, volume FROM bars_5m WHERE symbol = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC',
+      )
+      .bind(symbol, sinceTs, untilTs)
+      .all<Bar>();
+    return res.results;
+  }
   const res = await db
     .prepare('SELECT ts, open, high, low, close, volume FROM bars_5m WHERE symbol = ? AND ts >= ? ORDER BY ts ASC')
     .bind(symbol, sinceTs)
     .all<Bar>();
   return res.results;
+}
+
+export async function getNextBar5mTs(db: D1Database, symbol: string, afterTs: number): Promise<number | null> {
+  const row = await db
+    .prepare('SELECT ts FROM bars_5m WHERE symbol = ? AND ts > ? ORDER BY ts ASC LIMIT 1')
+    .bind(symbol, afterTs)
+    .first<{ ts: number }>();
+  return typeof row?.ts === 'number' ? row.ts : null;
+}
+
+export async function areAllTickersBootstrapped(db: D1Database, symbols: string[]): Promise<boolean> {
+  if (symbols.length === 0) return true;
+  const placeholders = symbols.map(() => '?').join(', ');
+  const res = await db
+    .prepare(`SELECT symbol, last_5m_ts FROM ticker_state WHERE symbol IN (${placeholders})`)
+    .bind(...symbols)
+    .all<{ symbol: string; last_5m_ts: number }>();
+  const bootstrapped = new Set(res.results.filter((r) => r.last_5m_ts > 0).map((r) => r.symbol));
+  return symbols.every((sym) => bootstrapped.has(sym));
+}
+
+export async function acquireTickerLease(
+  db: D1Database,
+  symbol: string,
+  owner: string,
+  now: number,
+  ttlMs: number,
+): Promise<boolean> {
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO ticker_state (
+          symbol, last_5m_ts, last_15m_ts, last_1h_ts, last_1h_dir,
+          last_daily_fetch_date, last_poll_at, last_error, cooldowns_json, snapshot_json, metrics_json,
+          lease_owner, lease_until
+        ) VALUES (?, 0, 0, 0, 0, NULL, NULL, NULL, '{}', NULL, NULL, NULL, 0)`,
+      )
+      .bind(symbol),
+    db
+      .prepare(
+        `UPDATE ticker_state
+        SET lease_owner = ?, lease_until = ?
+        WHERE symbol = ? AND (lease_owner IS NULL OR lease_until < ?)`,
+      )
+      .bind(owner, now + ttlMs, symbol, now),
+  ]);
+  return (results[1].meta?.changes ?? 0) === 1;
+}
+
+export async function releaseTickerLease(db: D1Database, symbol: string, owner: string): Promise<void> {
+  await db
+    .prepare('UPDATE ticker_state SET lease_owner = NULL, lease_until = 0 WHERE symbol = ? AND lease_owner = ?')
+    .bind(symbol, owner)
+    .run();
 }
 
 export async function loadRecentBars1d(db: D1Database, symbol: string): Promise<DailyBar[]> {
@@ -184,18 +252,19 @@ export async function commitEvaluation(
     signals: MarketSignal[];
     initialDeliveryStatus: 'pending' | 'dry_run';
     now: number;
+    leaseOwner: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT OR REPLACE INTO ticker_state (
-          symbol, last_5m_ts, last_15m_ts, last_1h_ts, last_1h_dir,
-          last_daily_fetch_date, last_poll_at, last_error, cooldowns_json, snapshot_json, metrics_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        `UPDATE ticker_state
+        SET last_5m_ts = ?, last_15m_ts = ?, last_1h_ts = ?, last_1h_dir = ?,
+          last_daily_fetch_date = ?, last_poll_at = ?, last_error = NULL,
+          cooldowns_json = ?, snapshot_json = ?, metrics_json = ?
+        WHERE symbol = ? AND lease_owner = ?`,
       )
       .bind(
-        params.symbol,
         params.state.last5mTs,
         params.state.last15mTs,
         params.state.last1hTs,
@@ -205,13 +274,17 @@ export async function commitEvaluation(
         JSON.stringify(params.state.cooldowns),
         params.snapshot ? JSON.stringify(params.snapshot) : null,
         params.metrics ? JSON.stringify(params.metrics) : params.previousMetricsJson,
+        params.symbol,
+        params.leaseOwner,
       ),
   ];
 
   const insertStmt = db.prepare(
-    `INSERT INTO signals (
+    `INSERT OR IGNORE INTO signals (
       symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, evaluated_24h, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    )
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?
+    WHERE EXISTS (SELECT 1 FROM ticker_state WHERE symbol = ? AND lease_owner = ?)`,
   );
   for (const signal of params.signals) {
     stmts.push(
@@ -226,14 +299,30 @@ export async function commitEvaluation(
         JSON.stringify(signal.metrics),
         params.initialDeliveryStatus,
         params.now,
+        params.symbol,
+        params.leaseOwner,
       ),
     );
   }
 
-  await db.batch(stmts);
+  const results = await db.batch(stmts);
+  return (results[0].meta?.changes ?? 0) === 1;
 }
 
-export async function recordTickerError(db: D1Database, symbol: string, now: number, safeError: string): Promise<void> {
+export async function recordTickerError(
+  db: D1Database,
+  symbol: string,
+  now: number,
+  safeError: string,
+  leaseOwner?: string,
+): Promise<void> {
+  if (leaseOwner) {
+    await db
+      .prepare('UPDATE ticker_state SET last_poll_at = ?, last_error = ? WHERE symbol = ? AND lease_owner = ?')
+      .bind(now, safeError, symbol, leaseOwner)
+      .run();
+    return;
+  }
   await db
     .prepare(
       `INSERT INTO ticker_state (

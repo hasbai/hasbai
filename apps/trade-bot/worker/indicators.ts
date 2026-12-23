@@ -262,3 +262,40 @@ export function sessionMedianVolume(bars: Bar[]): Record<MarketSession, number> 
     OVERNIGHT: median(buckets.OVERNIGHT),
   };
 }
+
+/**
+ * Returns per-bar session median volumes computed strictly from bars [0..i].
+ * Guarantees live evaluation and multi-bar outage replay produce identical RVOL baselines.
+ */
+export function causalSessionMedianVolumes(bars: Bar[]): number[] {
+  const buckets: Record<MarketSession, number[]> = {
+    RTH: [],
+    PRE: [],
+    POST: [],
+    OVERNIGHT: [],
+  };
+  const out = new Array<number>(bars.length);
+  for (let i = 0; i < bars.length; i++) {
+    const bar = bars[i];
+    const sess = classifySession(bar.ts);
+    const sorted = buckets[sess];
+    if (bar.volume > 0) {
+      let lo = 0;
+      let hi = sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] < bar.volume) lo = mid + 1;
+        else hi = mid;
+      }
+      sorted.splice(lo, 0, bar.volume);
+    }
+    const len = sorted.length;
+    if (len === 0) {
+      out[i] = 0;
+    } else {
+      const mid = len >> 1;
+      out[i] = len % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+  }
+  return out;
+}
