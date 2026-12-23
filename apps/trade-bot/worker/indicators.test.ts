@@ -3,6 +3,7 @@ import {
   adx,
   atr,
   bollingerKeltnerSqueeze,
+  causalSessionMedianVolumes,
   ema,
   resampleBars,
   rollingVwap,
@@ -10,6 +11,7 @@ import {
   sessionMedianVolume,
   superTrend,
 } from './indicators';
+import { classifySession } from './session';
 import type { Bar } from './tiingo';
 
 function make5mBars(startIso: string, closes: number[], volume = 1000): Bar[] {
@@ -96,5 +98,23 @@ describe('indicators', () => {
     expect(med.RTH).toBe(10000);
     expect(med.POST).toBe(200);
     expect(med.OVERNIGHT).toBe(0);
+  });
+
+  it('computes causal per-session median volumes matching prefix snapshots', () => {
+    const bars = [
+      ...make5mBars('2026-12-22T14:30:00Z', [100, 100, 100, 100], 1000),
+      ...make5mBars('2026-12-22T14:50:00Z', [100, 100, 100, 100], 50000),
+      ...make5mBars('2026-12-22T21:00:00Z', [100, 100], 300),
+    ];
+    bars[1].volume = 2000;
+    bars[2].volume = 0;
+    const causal = causalSessionMedianVolumes(bars);
+    for (let i = 0; i < bars.length; i++) {
+      const expected = sessionMedianVolume(bars.slice(0, i + 1))[classifySession(bars[i].ts)];
+      expect(causal[i]).toBe(expected);
+    }
+    expect(causal[0]).toBe(1000);
+    expect(causal[1]).toBe(1500);
+    expect(causal[3]).toBe(1000);
   });
 });

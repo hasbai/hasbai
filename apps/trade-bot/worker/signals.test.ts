@@ -307,4 +307,53 @@ describe('evaluateMarket signal engine', () => {
     }
     expect(res.nextState.last5mTs).toBe(extended[extended.length - 1].ts);
   });
+
+  it('produces identical causal m5Rvol when huge-volume bars arrive after a spike in replay', () => {
+    const bars5m = buildSeries('2026-12-21T00:00:00Z', 300, (i) => 650 + Math.sin(i / 5) * 0.15, () => 2500);
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m,
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: emptyEvalState(),
+    });
+    const last = bars5m[bars5m.length - 1];
+    const spikeBar: Bar = {
+      ts: last.ts + 5 * 60_000,
+      open: last.close,
+      high: last.close + 3.5,
+      low: last.close - 0.1,
+      close: last.close + 3.3,
+      volume: 10000,
+    };
+    const trailingHugeBars: Bar[] = Array.from({ length: 120 }, (_, i) => ({
+      ts: spikeBar.ts + (i + 1) * 5 * 60_000,
+      open: spikeBar.close,
+      high: spikeBar.close + 0.1,
+      low: spikeBar.close - 0.1,
+      close: spikeBar.close,
+      volume: 50000,
+    }));
+
+    const liveRes = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, spikeBar],
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: boot.nextState,
+    });
+    const replayRes = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, spikeBar, ...trailingHugeBars],
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: boot.nextState,
+    });
+
+    const liveAnomaly = liveRes.signals.find((s) => s.kind === 'ANOMALY_UP');
+    const replayAnomaly = replayRes.signals.find((s) => s.kind === 'ANOMALY_UP' && s.ts === spikeBar.ts);
+    expect(liveAnomaly).toBeDefined();
+    expect(replayAnomaly).toBeDefined();
+    expect(replayAnomaly?.metrics.m5Rvol).toBe(liveAnomaly?.metrics.m5Rvol);
+  });
 });

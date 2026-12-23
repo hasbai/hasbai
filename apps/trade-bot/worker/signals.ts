@@ -2,11 +2,11 @@ import {
   adx,
   atr,
   bollingerKeltnerSqueeze,
+  causalSessionMedianVolumes,
   ema,
   resampleBars,
   rollingVwap,
   rsi,
-  sessionMedianVolume,
   superTrend,
 } from './indicators';
 import { classifySession, type MarketSession } from './session';
@@ -255,20 +255,19 @@ export function evaluateMarket(params: {
   const m15Vwap = rollingVwap(bars15m, 96);
   const m15Rsi = rsi(m15Closes, 14);
   const m15Sq = bollingerKeltnerSqueeze(bars15m, 20, 2.0, 1.5);
-  const m15MedVol = sessionMedianVolume(bars15m);
+  const m15MedVol = causalSessionMedianVolumes(bars15m);
   const i15m = bars15m.length - 1;
   const latest15m = bars15m[i15m];
-  const m15Sess = classifySession(latest15m.ts);
-  const m15Rvol = m15MedVol[m15Sess] > 0 ? latest15m.volume / m15MedVol[m15Sess] : null;
+  const m15Rvol = m15MedVol[i15m] > 0 ? latest15m.volume / m15MedVol[i15m] : null;
 
   // L4: 5m flash impulse layer
   const m5Atr = atr(bars5m, 14);
-  const m5MedVol = sessionMedianVolume(bars5m);
+  const m5MedVol = causalSessionMedianVolumes(bars5m);
   const i5m = bars5m.length - 1;
   const ret5mPct = latest5m.open > 0 ? ((latest5m.close - latest5m.open) / latest5m.open) * 100 : 0;
   const bar3Ago = bars5m[Math.max(0, i5m - 2)];
   const ret15mPct = bar3Ago.open > 0 ? ((latest5m.close - bar3Ago.open) / bar3Ago.open) * 100 : 0;
-  const m5Rvol = m5MedVol[session] > 0 ? latest5m.volume / m5MedVol[session] : null;
+  const m5Rvol = m5MedVol[i5m] > 0 ? latest5m.volume / m5MedVol[i5m] : null;
   const latest5mAtr = m5Atr[i5m];
 
   const lqSpread = snapshot?.lqSpread ?? null;
@@ -327,24 +326,13 @@ export function evaluateMarket(params: {
     const m15VwapVal = m15Idx >= 0 ? round(m15Vwap[m15Idx]) : null;
     const m15RsiVal = m15Idx >= 0 ? round(m15Rsi[m15Idx], 1) : null;
     const m15RvolVal =
-      m15Idx >= 0
-        ? (() => {
-            const s = classifySession(bars15m[m15Idx].ts);
-            return m15MedVol[s] > 0 ? round(bars15m[m15Idx].volume / m15MedVol[s], 2) : null;
-          })()
-        : null;
+      m15Idx >= 0 && m15MedVol[m15Idx] > 0 ? round(bars15m[m15Idx].volume / m15MedVol[m15Idx], 2) : null;
 
     const b5 = m5Idx >= 0 ? bars5m[m5Idx] : null;
     const b5Prev3 = m5Idx >= 0 ? bars5m[Math.max(0, m5Idx - 2)] : null;
     const m5Ret = b5 && b5.open > 0 ? round(((b5.close - b5.open) / b5.open) * 100, 2) : 0;
     const m15Ret = b5 && b5Prev3 && b5Prev3.open > 0 ? round(((b5.close - b5Prev3.open) / b5Prev3.open) * 100, 2) : 0;
-    const m5RvolVal =
-      b5
-        ? (() => {
-            const s = classifySession(b5.ts);
-            return m5MedVol[s] > 0 ? round(b5.volume / m5MedVol[s], 2) : null;
-          })()
-        : null;
+    const m5RvolVal = b5 && m5MedVol[m5Idx] > 0 ? round(b5.volume / m5MedVol[m5Idx], 2) : null;
 
     return {
       h1SuperTrendDir: h1Dir,
@@ -405,7 +393,7 @@ export function evaluateMarket(params: {
     const m5Idx = findLatestIndexAtOrBefore(bars5m, fire15mTs, 0);
     const causal1hDir: -1 | 0 | 1 = h1Idx >= 0 ? h1St.direction[h1Idx] : prevState.last1hDir;
     const sess15 = classifySession(bar15.ts);
-    const rvol15 = m15MedVol[sess15] > 0 ? bar15.volume / m15MedVol[sess15] : null;
+    const rvol15 = m15MedVol[j] > 0 ? bar15.volume / m15MedVol[j] : null;
     const wasSqueeze = m15Sq.slice(Math.max(0, j - 4), j).some(Boolean) && !m15Sq[j];
     const st15Flip = m15St.direction[j] !== m15St.direction[j - 1];
     const currRsi15 = m15Rsi[j];
@@ -496,7 +484,7 @@ export function evaluateMarket(params: {
     const ret5 = bar5.open > 0 ? ((bar5.close - bar5.open) / bar5.open) * 100 : 0;
     const prev3 = bars5m[Math.max(0, m - 2)];
     const ret15 = prev3.open > 0 ? ((bar5.close - prev3.open) / prev3.open) * 100 : 0;
-    const rvol5 = m5MedVol[sess5] > 0 ? bar5.volume / m5MedVol[sess5] : null;
+    const rvol5 = m5MedVol[m] > 0 ? bar5.volume / m5MedVol[m] : null;
     const atr5 = m5Atr[m];
     const hit5m = Math.abs(ret5) >= 0.4 && body >= 2.2 * atr5;
     const hit15m = Math.abs(ret15) >= 0.75;

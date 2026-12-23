@@ -1,7 +1,7 @@
 // Disposable workerd: real D1 database, Secrets Store binding contract, mocked Tiingo + Telegram, outcome backfill & restart dedupe.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -12,7 +12,11 @@ const { build } = runtimeRequire('esbuild');
 
 const root = resolve(import.meta.dirname, '..');
 const persist = mkdtempSync(join(tmpdir(), 'trade-bot-runtime-'));
-const schemaSql = readFileSync(resolve(root, 'migrations/0001_schema.sql'), 'utf8');
+const migrationDir = resolve(root, 'migrations');
+const migrationSqls = readdirSync(migrationDir)
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(join(migrationDir, name), 'utf8'));
 
 const nowAligned = Math.floor(Date.now() / 3_600_000) * 3_600_000;
 // End phase 1 30 hours ago so phase 3 can supply future bars >= 24h after phase 2 signals
@@ -91,9 +95,11 @@ const outbound = async (request) => {
     if (url.pathname.endsWith('/prices')) {
       assert.equal(url.searchParams.get('afterHours'), 'true');
       assert.ok(url.searchParams.get('endDate'));
+      if (url.pathname.includes('/spy/')) return json([]);
       recordedPriceStartDates.push(url.searchParams.get('startDate'));
       return json(activeBars);
     }
+    if (url.pathname.includes('/spy')) return json([]);
     return json([
       {
         ticker: 'QQQ',
@@ -198,12 +204,14 @@ const options = () =>
 let runtime = new Miniflare(options());
 const applySchema = async () => {
   const db = await runtime.getD1Database('DB');
-  const stmts = schemaSql
-    .split(';')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const stmt of stmts) {
-    await db.prepare(stmt).run();
+  for (const sqlText of migrationSqls) {
+    const stmts = sqlText
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const stmt of stmts) {
+      await db.prepare(stmt).run();
+    }
   }
 };
 
@@ -349,11 +357,95 @@ try {
     `expected catch-up startDate ${recordedPriceStartDates[0]} <= ${expectedResumeStart}`,
   );
 
+  // 7b. Active lease blocks overlapping tick; expired lease is reclaimed and released
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sql: 'UPDATE ticker_state SET lease_owner = ?, lease_until = ? WHERE symbol = ?',
+      params: ['other-worker', Date.now() + 60_000, 'QQQ'],
+    }),
+  });
+  const tiingoBeforeLock = tiingoRequests;
+  const lockedTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(lockedTick.ok, true);
+  assert.equal(lockedTick.results[0].skipped, 'locked');
+  assert.equal(tiingoRequests, tiingoBeforeLock);
+
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sql: 'UPDATE ticker_state SET lease_until = 1 WHERE symbol = ?',
+      params: ['QQQ'],
+    }),
+  });
+  const reclaimTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(reclaimTick.ok, true);
+  assert.equal(reclaimTick.results[0].skipped, undefined);
+  const leaseAfter = await (await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: 'SELECT lease_owner, lease_until FROM ticker_state WHERE symbol = ?', params: ['QQQ'] }),
+  })).json();
+  assert.equal(leaseAfter.results[0].lease_owner, null);
+  assert.equal(leaseAfter.results[0].lease_until, 0);
+
+  // 7c. Extended >14d outage chunked replay catches signals older than 14 days
+  const spySpikeTs = Math.floor((Date.now() - 16 * 86_400_000) / 300_000) * 300_000;
+  const spyWarmStart = spySpikeTs - 240 * 300_000;
+  const spyWarm = makeBars(240, (i) => 500 + Math.sin(i / 5) * 0.15, () => 2500, spyWarmStart);
+  const spyLastWarm = spyWarm[spyWarm.length - 1];
+  const spySpike = {
+    ts: spySpikeTs,
+    open: spyLastWarm.close,
+    high: spyLastWarm.close + 3.5,
+    low: spyLastWarm.close - 0.1,
+    close: spyLastWarm.close + 3.3,
+    volume: 12000,
+  };
+  const spyTail = Array.from({ length: 120 }, (_, i) => ({
+    ts: spySpikeTs + (i + 1) * 300_000,
+    open: spySpike.close,
+    high: spySpike.close + 0.1,
+    low: spySpike.close - 0.1,
+    close: spySpike.close,
+    volume: 2000,
+  }));
+  const spyNewestTs = spyTail[spyTail.length - 1].ts;
+  const spyDb = await runtime.getD1Database('DB');
+  const spyInsert = spyDb.prepare(
+    'INSERT OR REPLACE INTO bars_5m (symbol, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  const spyBarRows = [
+    ...spyWarm.map((b) => ({ ts: Date.parse(b.date), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume })),
+    spySpike,
+    ...spyTail,
+  ];
+  for (let i = 0; i < spyBarRows.length; i += 100) {
+    await spyDb.batch(
+      spyBarRows.slice(i, i + 100).map((b) => spyInsert.bind('SPY', b.ts, b.open, b.high, b.low, b.close, b.volume)),
+    );
+  }
+  await spyDb.prepare("INSERT INTO tickers (symbol, enabled, created_at) VALUES ('SPY', 1, 0)").run();
+  await spyDb.prepare(
+    `INSERT INTO ticker_state (symbol, last_5m_ts, last_15m_ts, last_1h_ts, last_1h_dir, last_daily_fetch_date, last_poll_at, last_error, cooldowns_json, snapshot_json, metrics_json, lease_owner, lease_until)
+     VALUES ('SPY', ?, ?, ?, 1, ?, NULL, NULL, '{}', NULL, NULL, NULL, 0)`,
+  ).bind(spySpikeTs - 300_000, spySpikeTs - 300_000, Math.floor((spySpikeTs - 300_000) / 3_600_000) * 3_600_000, new Date().toISOString().slice(0, 10)).run();
+
+  const replayTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(replayTick.ok, true);
+  const allSignals = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  assert.ok(allSignals.some((s) => s.symbol === 'SPY' && s.kind === 'ANOMALY_UP'), 'expected 16d-old SPY anomaly to be replayed');
+  const spyState = await spyDb.prepare("SELECT last_5m_ts, lease_owner FROM ticker_state WHERE symbol = 'SPY'").first();
+  assert.equal(spyState.last_5m_ts, spyNewestTs);
+  assert.equal(spyState.lease_owner, null);
+
   // 8. Disabled watchlist is honored (no fallback to default QQQ)
   await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sql: "UPDATE tickers SET enabled = 0 WHERE symbol = 'QQQ'" }),
+    body: JSON.stringify({ sql: 'UPDATE tickers SET enabled = 0' }),
   });
   const disabledHealth = await (await runtime.dispatchFetch('https://trade-bot.test/health')).json();
   assert.deepEqual(disabledHealth.watchlist, []);
@@ -364,7 +456,7 @@ try {
   assert.deepEqual(disabledTick.results, []);
   assert.equal(tiingoRequests, tiingoBeforeDisabled);
 
-  console.log('workerd: D1 migration, Secrets Store .get(), bootstrap, signals, Telegram delivery, 24h outcome backfill, restart dedupe, pending recovery, outage catch-up, and disabled watchlist passed');
+  console.log('workerd: migrations 0001+0002, Secrets Store .get(), bootstrap, signals, Telegram delivery/429 retry, 24h outcome backfill, restart dedupe, pending recovery, outage catch-up, lease serialization, >14d chunked replay, and disabled watchlist passed');
 } finally {
   await runtime.dispose();
   rmSync(persist, { recursive: true, force: true });

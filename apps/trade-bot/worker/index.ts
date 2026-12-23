@@ -53,6 +53,7 @@ export default {
             sent: r.signalsSent,
             outcomes: r.outcomesUpdated,
             bootstrapped: r.bootstrapped,
+            ...(r.skipped ? { skipped: r.skipped } : {}),
             ...(r.error ? { error: r.error } : {}),
           })),
         });
