@@ -225,4 +225,86 @@ describe('evaluateMarket signal engine', () => {
     }
     expect(emitted).toContainEqual({ kind: 'EXHAUSTION_HIGH', direction: -1 });
   });
+
+  it('emits an intervening 5m anomaly when multiple bars arrive together', () => {
+    const bars5m = buildSeries('2026-12-21T00:00:00Z', 300, (i) => 650 + Math.sin(i / 5) * 0.15, () => 3000);
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m,
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: emptyEvalState(),
+    });
+    const last = bars5m[bars5m.length - 1];
+    const spikeBar: Bar = {
+      ts: last.ts + 5 * 60_000,
+      open: last.close,
+      high: last.close + 3.5,
+      low: last.close - 0.1,
+      close: last.close + 3.3,
+      volume: 12000,
+    };
+    const quietBar: Bar = {
+      ts: spikeBar.ts + 5 * 60_000,
+      open: spikeBar.close,
+      high: spikeBar.close + 0.1,
+      low: spikeBar.close - 0.1,
+      close: spikeBar.close + 0.02,
+      volume: 2000,
+    };
+
+    const res = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: [...bars5m, spikeBar, quietBar],
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: boot.nextState,
+    });
+    const anomaly = res.signals.find((s) => s.kind === 'ANOMALY_UP');
+    expect(anomaly).toBeDefined();
+    expect(anomaly?.ts).toBe(spikeBar.ts);
+    expect(res.nextState.last5mTs).toBe(quietBar.ts);
+  });
+
+  it('emits intervening 1H trend flip and 15m exhaustion signals when caught up in a single batch', () => {
+    const base = buildSeries('2026-12-20T00:00:00Z', 240, (i) => 640 + i * 0.06, () => 2000);
+    const boot = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: base,
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: emptyEvalState(),
+    });
+
+    const extended = [...base];
+    let lastTs = extended[extended.length - 1].ts;
+    let p = extended[extended.length - 1].close;
+    // 18 bars (1.5h) of steep decline to trigger 1H TREND_BEAR + 15m EXHAUSTION_LOW, then 12 quiet bars (1h)
+    for (let i = 0; i < 18; i++) {
+      lastTs += 5 * 60_000;
+      const np = p - 1.1;
+      extended.push({ ts: lastTs, open: p, high: p + 0.1, low: np - 0.1, close: np, volume: 6000 });
+      p = np;
+    }
+    for (let i = 0; i < 12; i++) {
+      lastTs += 5 * 60_000;
+      const np = p + (i % 2 === 0 ? 0.05 : -0.05);
+      extended.push({ ts: lastTs, open: p, high: Math.max(p, np) + 0.08, low: Math.min(p, np) - 0.08, close: np, volume: 1500 });
+      p = np;
+    }
+
+    const res = evaluateMarket({
+      symbol: 'QQQ',
+      bars5m: extended,
+      bars1d: buildDaily(),
+      snapshot: healthySnap,
+      prevState: boot.nextState,
+    });
+    expect(res.signals.some((s) => s.kind === 'TREND_BEAR')).toBe(true);
+    expect(res.signals.some((s) => s.kind === 'EXHAUSTION_LOW')).toBe(true);
+    for (let i = 1; i < res.signals.length; i++) {
+      expect(res.signals[i].ts).toBeGreaterThanOrEqual(res.signals[i - 1].ts);
+    }
+    expect(res.nextState.last5mTs).toBe(extended[extended.length - 1].ts);
+  });
 });

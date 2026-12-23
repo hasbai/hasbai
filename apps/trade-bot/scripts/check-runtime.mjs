@@ -77,6 +77,8 @@ const dailyBars = Array.from({ length: 65 }, (_, i) => ({
 const telegramSent = [];
 const recordedPriceStartDates = [];
 let tiingoRequests = 0;
+let telegramMode = 'ok';
+let telegramAttempts = 0;
 
 const outbound = async (request) => {
   const url = new URL(request.url);
@@ -113,6 +115,13 @@ const outbound = async (request) => {
 
   if (url.hostname === 'api.telegram.org') {
     assert.ok(url.pathname.includes('/botfixture-tg-token/sendMessage'), 'must never call setWebhook');
+    telegramAttempts++;
+    if (telegramMode === 'rate_limit') {
+      return new Response(
+        JSON.stringify({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 120 } }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     const body = await request.json();
     assert.equal(body.chat_id, '427888182');
     telegramSent.push(body);
@@ -275,6 +284,44 @@ try {
   const recovered = afterPending.find((s) => s.reason === undefined && s.price === 655.5 && s.kind === 'TREND_BULL');
   assert.ok(recovered, 'expected recovered pending signal row');
   assert.equal(recovered.delivery_status, 'sent');
+
+  // 6b. Retryable Telegram HTTP 429 preserves retry:<epochMs>, respects backoff, and succeeds later
+  const retryNow = Date.now();
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sql: `INSERT INTO signals (symbol, ts, kind, direction, session, price, reason, details_json, delivery_status, evaluated_24h, created_at)
+            VALUES ('QQQ', ?, 'TREND_BEAR', -1, 'RTH', 654.25, '429重试测试', '{}', 'pending', 0, ?)`,
+      params: [retryNow, retryNow],
+    }),
+  });
+  telegramMode = 'rate_limit';
+  const attemptsBefore429 = telegramAttempts;
+  const sentBefore429 = telegramSent.length;
+  await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' });
+  assert.equal(telegramAttempts, attemptsBefore429 + 1);
+  assert.equal(telegramSent.length, sentBefore429);
+  const after429 = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const retryRow = after429.find((s) => s.price === 654.25 && s.kind === 'TREND_BEAR');
+  assert.ok(retryRow && retryRow.delivery_status.startsWith('retry:'), `expected retry:<ms>, got ${retryRow?.delivery_status}`);
+
+  // Immediate re-tick while still in 120s backoff must NOT hit Telegram
+  await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' });
+  assert.equal(telegramAttempts, attemptsBefore429 + 1);
+
+  // Move retry deadline into the past and recover
+  telegramMode = 'ok';
+  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: "UPDATE signals SET delivery_status = 'retry:1' WHERE id = ?", params: [retryRow.id] }),
+  });
+  const afterRetryTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  assert.equal(afterRetryTick.results[0].signalsSent, 1);
+  assert.equal(telegramSent.length, sentBefore429 + 1);
+  const afterRetryRows = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  assert.equal(afterRetryRows.find((s) => s.id === retryRow.id).delivery_status, 'sent');
 
   // 7. Outage catch-up resumes from MAX(ts) - 1d even when >= 500 bars are persisted
   const countCheck = await (await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {

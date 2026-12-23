@@ -9,6 +9,7 @@ export type TelegramTarget = {
 
 export type DeliveryResult =
   | { ok: true; status: 'sent' }
+  | { ok: false; status: 'retry'; kind: 'retry'; retryAfterSeconds: number }
   | { ok: false; status: 'dry_run' | 'failed'; kind: string };
 
 const SIGNAL_META: Record<SignalKind, { icon: string; title: string; tier: string }> = {
@@ -72,6 +73,10 @@ export async function sendTelegramAlert(target: TelegramTarget, text: string): P
     }
     return { ok: true, status: 'sent' };
   } catch (error) {
+    if (error instanceof TelegramError && error.kind === 'retry') {
+      console.warn({ event: 'telegram_delivery_retry', retryAfterSeconds: error.retryAfter });
+      return { ok: false, status: 'retry', kind: 'retry', retryAfterSeconds: error.retryAfter };
+    }
     const kind = error instanceof TelegramError ? error.kind : 'unknown';
     console.warn({ event: 'telegram_delivery_failed', kind });
     return { ok: false, status: 'failed', kind };

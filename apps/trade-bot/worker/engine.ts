@@ -247,15 +247,29 @@ async function tickTicker(
     let signalsSent = 0;
     if (shouldNotify) {
       const pending = await listPendingSignals(db, symbol);
+      let rateLimitedUntil = 0;
       for (const item of pending) {
         if (now - item.createdAt > PENDING_DELIVERY_TTL_MS) {
           await updateSignalDeliveryStatus(db, item.id, 'expired');
           continue;
         }
+        if (item.retryAfterMs !== null && item.retryAfterMs > now) {
+          continue;
+        }
+        if (rateLimitedUntil > now) {
+          await updateSignalDeliveryStatus(db, item.id, `retry:${rateLimitedUntil}`);
+          continue;
+        }
         const text = formatSignalMessage(item.signal, displayTz);
         const delivery = await sendTelegramAlert({ botToken: telegramToken, chatId: telegramChatId }, text);
-        await updateSignalDeliveryStatus(db, item.id, delivery.status);
-        if (delivery.ok) signalsSent++;
+        if (delivery.status === 'retry') {
+          const nextRetryAt = now + delivery.retryAfterSeconds * 1000;
+          rateLimitedUntil = Math.max(rateLimitedUntil, nextRetryAt);
+          await updateSignalDeliveryStatus(db, item.id, `retry:${nextRetryAt}`);
+        } else {
+          await updateSignalDeliveryStatus(db, item.id, delivery.status);
+          if (delivery.ok) signalsSent++;
+        }
       }
     }
 
