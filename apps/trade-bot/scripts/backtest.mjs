@@ -212,9 +212,23 @@ function runStrategy(name, ctx, opts) {
   let h1Idx = -1;
   let prevM15Dir = 0;
   let prevH1Dir = 0;
+  let realizedEq = 1;
+  let mtmPeak = 1;
+  let mtmMaxDd = 0;
+
+  const recordMtm = (eqVal) => {
+    const safe = Math.max(0, eqVal);
+    if (safe > mtmPeak) mtmPeak = safe;
+    if (mtmPeak > 0) {
+      const dd = ((mtmPeak - safe) / mtmPeak) * 100;
+      if (dd > mtmMaxDd) mtmMaxDd = dd;
+    }
+  };
 
   const closeAt = (exitTs, exitPrice, reason) => {
     const retPct = calcTradeReturnPct(pos.direction, pos.entryPrice, exitPrice, slippageBps);
+    realizedEq *= 1 + retPct / 100;
+    recordMtm(realizedEq);
     trades.push({
       strategy: name,
       direction: pos.direction,
@@ -476,6 +490,16 @@ function runStrategy(name, ctx, opts) {
 
     // Step 6: Evaluate new entries when flat (and no entry already queued)
     queueSignalEntries(closeSigs, bar.close);
+
+    // Mark-to-market intrabar equity tracking for apples-to-apples max drawdown vs buy-and-hold.
+    if (pos && !closedIntraday) {
+      const favPrice = pos.direction === 1 ? bar.high : bar.low;
+      const advPrice = pos.direction === 1 ? bar.low : bar.high;
+      const favEq = realizedEq * (1 + calcTradeReturnPct(pos.direction, pos.entryPrice, favPrice, slippageBps) / 100);
+      const advEq = realizedEq * (1 + calcTradeReturnPct(pos.direction, pos.entryPrice, advPrice, slippageBps) / 100);
+      recordMtm(favEq);
+      recordMtm(advEq);
+    }
   }
 
   if (pos) {
@@ -483,7 +507,7 @@ function runStrategy(name, ctx, opts) {
     if (lastBar) closeAt(lastBar.ts, lastBar.close, 'END_OF_DATA');
   }
 
-  return { name, ...summarizeTrades(trades), rawTrades: trades };
+  return { name, ...summarizeTrades(trades), maxDrawdownPct: r2(mtmMaxDd), rawTrades: trades };
 }
 
 function runBuyAndHold(bars5m, startTs, endTs) {
