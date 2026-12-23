@@ -36,7 +36,7 @@ function registryIds(root, registry) {
   return values;
 }
 
-export function validateManifest(manifest, root = process.cwd(), { allowMissingBaselines = false } = {}) {
+export function validateManifest(manifest, root = process.cwd(), { allowMissingBaselines = false, baselines } = {}) {
   const errors = [];
   const actual = walk(join(root, manifest.inventory.root)).map(file => relative(root, file).replaceAll('\\', '/'))
     .filter(file => file.endsWith(manifest.inventory.suffix));
@@ -86,7 +86,7 @@ export function validateManifest(manifest, root = process.cwd(), { allowMissingB
         if (!evidence.snapshots?.length) errors.push(`Missing screenshot names: ${scene.id}`);
         for (const project of evidence.projects) for (const snapshot of evidence.snapshots ?? []) {
           const path = baselinePath(manifest, evidence, project, snapshot);
-          if (!allowMissingBaselines && !existsSync(join(root, path))) errors.push(`Missing CI baseline: ${path}`);
+          if (!allowMissingBaselines && !(baselines ? baselines[path] : existsSync(join(root, path)))) errors.push(`Missing CI baseline: ${path}`);
         }
       }
     }

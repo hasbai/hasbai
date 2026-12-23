@@ -79,12 +79,20 @@ pnpm visual:local --page src/pages/Overview.svelte
 # Blog: pnpm visual:blog --page src/routes/+page.svelte
 # Zboard: pnpm visual:zboard --page src/pages/Overview.svelte
 # Tavern: pnpm visual:tavern --all
-# 局部预览（cloud-dev）：node scripts/cloud-dev.mjs run node scripts/visual-capture.mjs <应用> <场景ID>
+# AMD64 容器也可生成候选截图
+node scripts/cloud-dev.mjs run node scripts/visual-capture.mjs financial overview
 pnpm visual:baseline:import-local apps/financial/.local-visual/<时间> --reviewed
 ```
 
-- 修改共享组件、样式、夹具或 `packages/` 时，必须传 `--page` 或 `--all`。`import-local` 校验源码 digest 与 PNG SHA-256 后导入，不自动提交。
-- 普通 CI 运行 `updateSnapshots: none`，不自动更新或重试掩盖抖动。有意视觉变化必须先在本地审阅、导入并提交基线，再开 PR。
+修改共享组件、样式、夹具或 `packages/` 时，必须传入 `--page` 或 `--all`。审阅 `review/` 中的截图后，才可运行 `import-local`。
+
+### R2 截图基线
+
+每个应用用 `visual-baselines.json` 记录截图路径和 SHA-256。R2 桶 `hasbai-visual-baselines` 按 `<SHA-256>.png` 保存截图。`visual.hasbai.xyz` 允许公开读取。截图只能使用合成数据。
+
+- `check:visual-coverage` 离线核对覆盖清单与基线索引。普通 Playwright 测试启动时校验 `e2e/__screenshots__/` 中的缓存。缺失或损坏时，测试从 R2 下载并校验截图。下载或校验失败会中止测试。
+- 本地采集使用独立目录。导入时，脚本先核对源码摘要和每张 PNG 的 SHA-256，再上传变更的截图。脚本读回并校验全部变更后才更新索引。写入凭据使用环境变量或仓库根目录未跟踪的 `.env` 中的 `CLOUDFLARE_API_TOKEN`。令牌需有目标桶的对象写入权限。
+- 导入脚本不会自动提交。删除截图断言时，同步移除对应索引项。开 PR 前，检查并提交索引差异。不要提交 PNG。普通 CI 无需写入凭据，固定使用 `updateSnapshots: none`，禁止自动更新或重试掩盖抖动。
 
 ## 页面覆盖清单门禁
 

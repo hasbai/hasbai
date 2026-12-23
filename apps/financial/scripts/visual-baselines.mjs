@@ -1,7 +1,8 @@
+import { publish } from '../../../scripts/lib/visual-baselines.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { readJson, walk } from './visual-coverage.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -15,7 +16,7 @@ export function verifyCandidate(metadata, currentSha, directories, read) {
     if (hash(read(file.path)) !== file.sha256) throw new Error(`Candidate checksum mismatch: ${file.path}`);
   }
 }
-export function main(args) {
+export async function main(args) {
   const manifest = readJson('visual-coverage.json');
   if (args[0] === 'record') {
     const files = manifest.baselineDirectories.flatMap(directory => walk(directory)).filter(file => file.endsWith('.png')).sort()
@@ -30,10 +31,9 @@ export function main(args) {
   const directory = args[1];
   const metadata = readJson(join(directory, 'test-results/visual-baseline-candidate.json'));
   verifyCandidate(metadata, git('rev-parse', 'HEAD'), manifest.baselineDirectories, path => readFileSync(join(directory, path)));
-  for (const file of metadata.files) {
-    mkdirSync(dirname(file.path), { recursive: true });
-    copyFileSync(join(directory, file.path), file.path);
-  }
-  console.log(`Imported ${metadata.files.length} reviewed candidates from ${metadata.sha}. Review git diff, commit, then require ordinary CI without updates.`);
+  await publish(process.cwd(), metadata.files.map(file => ({
+    path: file.path, bytes: readFileSync(join(directory, file.path)), hash: file.sha256,
+  })));
+  console.log('Published reviewed candidates. Inspect and commit visual-baselines.json.');
 }
-if (process.argv[1]?.endsWith('/visual-baselines.mjs')) main(process.argv.slice(2));
+if (process.argv[1]?.endsWith('/visual-baselines.mjs')) await main(process.argv.slice(2));
