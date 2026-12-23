@@ -1,0 +1,23 @@
+{
+  "name": "trade-bot",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "wrangler types worker-env.d.ts && tsc --noEmit",
+    "test": "vitest run",
+    "test:runtime": "node scripts/check-runtime.mjs",
+    "build": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@hasbai/messaging": "workspace:*",
+    "@hasbai/observability": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

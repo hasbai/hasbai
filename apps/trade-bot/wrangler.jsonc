@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "trade-bot",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-23",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  "routes": [{ "pattern": "trade-bot.hasbai.xyz", "custom_domain": true }],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "TIINGO_BASE_URL": "https://api.tiingo.com",
+    "DEFAULT_TICKERS": "QQQ",
+    "ALERT_TIMEZONE": "Asia/Shanghai"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "trade-bot",
+      "database_id": "5c57b77f-aa52-4340-aafe-6c80119f0db0",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "TIINGO_API_KEY",
+      "store_id": "be6d1afe7ef54df88c65a059080a3f1f",
+      "secret_name": "TIINGO_API_KEY"
+    },
+    {
+      "binding": "TELEGRAM_BOT_TOKEN",
+      "store_id": "be6d1afe7ef54df88c65a059080a3f1f",
+      "secret_name": "TELEGRAM_BOT_TOKEN"
+    },
+    {
+      "binding": "TELEGRAM_USER_ID",
+      "store_id": "be6d1afe7ef54df88c65a059080a3f1f",
+      "secret_name": "TELEGRAM_USER_ID"
+    }
+  ],
+  "version_metadata": { "binding": "VERSION" },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false },
+    "traces": { "enabled": false, "head_sampling_rate": 0 }
+  }
+}
