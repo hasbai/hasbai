@@ -1,6 +1,7 @@
 import {defineConfig,devices} from '@playwright/test';
 const local=process.env.USE_SYSTEM_CHROMIUM==='1';
 export default defineConfig({
+  globalSetup: process.env.LOCAL_VISUAL_CAPTURE_DIR ? undefined : "../../scripts/restore-visual.mjs",
  testDir:'e2e',workers:1,retries:0,forbidOnly:!!process.env.CI,updateSnapshots:'none',
  snapshotPathTemplate:process.env.LOCAL_VISUAL_CAPTURE_DIR?`${process.env.LOCAL_VISUAL_CAPTURE_DIR}/{projectName}/{arg}{ext}`:'{testDir}/__screenshots__/linux-ci/{projectName}/{arg}{ext}',
  expect:{toHaveScreenshot:{animations:'disabled',caret:'hide',maxDiffPixels:50}},

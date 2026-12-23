@@ -4,8 +4,9 @@ async function shot(page:Page,info:TestInfo,name:string){
  if(!fullPage){
   // A fixed dialog belongs to the viewport; the page behind it can be taller.
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
-  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  const workspace=page.locator('.ai-workspace');
+  await workspace.evaluate(el=>el.scrollTo({top:0,left:0,behavior:'instant'}));
+  await expect(workspace).toHaveJSProperty('scrollTop',0);
  }
  await expect(page).toHaveScreenshot(name+'.png',{fullPage});
  const path=info.outputPath(name+'.png');
@@ -50,7 +51,7 @@ test('model catalog groups cards by provider and closes by button escape and out
  await expect(page.getByRole('dialog')).toBeVisible();await expect(page.locator('.provider-group')).toHaveCount(3);await expect(page.locator('.model-card')).toHaveCount(4);await shot(page,info,'model-catalog');
  await page.getByRole('button',{name:'关闭模型选择'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(trigger).toBeFocused();
  await trigger.click();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
- await trigger.click();await page.mouse.click(2,2);await expect(page.getByRole('dialog')).toHaveCount(0);
+ await trigger.click();await page.locator('[data-slot="dialog-overlay"]').click({position:{x:2,y:2}});await expect(page.getByRole('dialog')).toHaveCount(0);
  await trigger.click();const search=page.getByLabel('搜索模型');await search.focus();await expect(search).toHaveCSS('outline-style','none');await search.fill('main');await expect(page.locator('.model-card')).toHaveCount(1);await expect(page.getByText('32,768 tokens')).toBeVisible();await page.getByRole('button',{name:'使用此模型'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.model-trigger')).toContainText('qwen3');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

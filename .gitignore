@@ -27,3 +27,5 @@ worker-env.d.ts
 .local-tavern/
 __pycache__/
 *.pyc
+
+/apps/*/e2e/__screenshots__/

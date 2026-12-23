@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
+import { sourceFiles } from './lib/visual-source.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const image = 'ghcr.io/hasbai/financial-visual-ci@sha256:cc48be4b60948d04c091d95e32ab0c2a2ec1393b778fa39bf69cedd4d94dd579';
@@ -12,19 +12,6 @@ if (!['financial', 'blog', 'zboard', 'tavern', 'images', 'ai'].includes(app)) th
 const manifest = JSON.parse(readFileSync(join(repo, 'apps', app, 'visual-coverage.json'), 'utf8'));
 const git = (...args) => execFileSync('git', args, { cwd: repo });
 const paths = bytes => bytes.toString().split('\0').filter(Boolean);
-const tracked = () => [...new Set(paths(git('ls-files', '-z', '--cached', '--others', '--exclude-standard')))]
-  .filter(path => existsSync(join(repo, path))).sort();
-const digest = files => {
-  const hash = createHash('sha256');
-  for (const path of files) hash.update(path).update('\0').update(readFileSync(join(repo, path)));
-  return hash.digest('hex');
-};
-const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
-const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(item => {
-  const path = join(dir, item.name);
-  return item.isDirectory() ? walk(path) : [path];
-});
-
 const selected = new Set();
 let all = false;
 const args = process.argv.slice(3);
@@ -53,7 +40,7 @@ for (const value of selected) {
 }
 if (!ids.size) { console.log('No changed page with a visual scenario.'); process.exit(0); }
 
-const files = tracked();
+const files = sourceFiles(repo);
 const pnpmStore = join(repo, '.local-visual', 'cloud-dev-pnpm-store');
 mkdirSync(pnpmStore, { recursive: true });
 const ca = process.env.CODEX_PROXY_CERT
@@ -81,7 +68,7 @@ const command = 'pnpm install --frozen-lockfile --store-dir=/pnpm-store --prefer
 const result = spawnSync('docker', [
   'run', '--rm', '--init', '--ipc=host', '--platform', 'linux/arm64',
   '--user', `${process.getuid()}:${process.getgid()}`, '-e', 'HOME=/tmp',
-  '-e', 'CI=true', '-e', 'GITHUB_ACTIONS=true',
+  '-e', 'CI=true', '-e', 'GITHUB_ACTIONS=true', '-e', 'VISUAL_IMAGE=' + image,
   ...proxyArgs,
   ...(ca ? ['--mount', `type=bind,source=${ca},target=/run/proxy-ca.pem,readonly`,
     '-e', 'NODE_EXTRA_CA_CERTS=/run/proxy-ca.pem', '-e', 'SSL_CERT_FILE=/run/proxy-ca.pem',
@@ -96,35 +83,5 @@ const runName = readdirSync(localRoot).filter(name => !before.has(name)).sort().
 if (!runName) throw new Error('Linux run produced no review images');
 const destination = join(repo, 'apps', app, '.local-visual', runName);
 cpSync(join(localRoot, runName), destination, { recursive: true });
-const review = join(destination, 'review');
-const screenshots = new Map();
-for (const source of walk(review).filter(path => path.endsWith('.png'))) {
-  const parts = relative(review, source).split(sep);
-  let baseline;
-  if (parts[0] === '_additional') {
-    if ((app === 'financial' && parts.length !== 4) || (app !== 'financial' && parts.length !== 3)) {
-      throw new Error('Unexpected additional image: ' + source);
-    }
-    baseline = app === 'financial'
-      ? `apps/${app}/e2e/__screenshots__/linux-ci-${parts[1]}/${parts[2]}/${parts[3]}`
-      : `apps/${app}/e2e/__screenshots__/linux-ci/${parts[1]}/${parts[2]}`;
-  } else {
-    if (parts.length !== 3) throw new Error('Unexpected review image: ' + source);
-    const [id, project, snapshot] = parts;
-    const scenario = manifest.scenarios.find(value => value.id === id);
-    const evidence = scenario?.evidence?.find(value => value.projects.includes(project) && value.snapshots.includes(snapshot));
-    if (!evidence) throw new Error('Unlisted visual evidence: ' + source);
-    baseline = app === 'financial'
-      ? `apps/${app}/e2e/__screenshots__/linux-ci-${project}/${evidence.spec.split('/').at(-1)}/${snapshot}`
-      : `apps/${app}/e2e/__screenshots__/linux-ci/${project}/${snapshot}`;
-  }
-  const hash = sha(source);
-  if (screenshots.has(baseline) && screenshots.get(baseline).sha256 !== hash) throw new Error('Conflicting candidate: ' + baseline);
-  screenshots.set(baseline, { baseline, review: relative(destination, source).replaceAll(sep, '/'), sha256: hash });
-}
-if (!screenshots.size) throw new Error('Linux run produced no PNG candidates');
-writeFileSync(join(destination, 'candidate.json'), JSON.stringify({
-  app, image, sourceDigest: digest(files), screenshots: [...screenshots.values()],
-}, null, 2) + '\n');
-console.log('Review ' + screenshots.size + ' Linux screenshots in ' + review);
+console.log('Review ' + join(destination, 'review'));
 console.log('After review: node scripts/import-local-visual.mjs ' + destination + ' --reviewed');
