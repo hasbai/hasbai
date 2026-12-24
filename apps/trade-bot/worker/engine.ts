@@ -59,8 +59,9 @@ export function buildIntraday5mWindows(
         ? utcDateOffset(latestBar5mTs, -1)
         : bootstrapStart;
   } else if (now - latestBar5mTs < DAY_MS) {
-    // Steady-state polling: fetch only from just before the latest persisted bar.
-    baseStart = utcDateOffset(latestBar5mTs - STEADY_UPSERT_OVERLAP_MS, 0);
+    // Keep the previous US session in Tiingo's date window across UTC midnight.
+    // filterBarsForUpsert still bounds writes to the 15-minute overlap and new bars.
+    baseStart = utcDateOffset(latestBar5mTs, -1);
   } else {
     const resumeStart = utcDateOffset(latestBar5mTs, -1);
     baseStart = resumeStart < defaultStart ? resumeStart : defaultStart;

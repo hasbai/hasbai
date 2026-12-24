@@ -24,13 +24,22 @@ describe('buildIntraday5mWindows', () => {
   it('uses a narrow steady-state window anchored near the latest persisted bar', () => {
     const latestTs = NOW - 5 * 60_000;
     expect(buildIntraday5mWindows(NOW, false, latestTs)).toEqual([
-      { startDate: '2026-12-23', endDate: '2026-12-24' },
+      { startDate: '2026-12-22', endDate: '2026-12-24' },
     ]);
-    // Shortly after midnight UTC, overlap pulls in the previous UTC day safely.
+    // Shortly after midnight UTC, the previous US session is still active.
     const earlyUtc = Date.parse('2026-12-23T00:10:00Z');
     expect(buildIntraday5mWindows(earlyUtc, false, earlyUtc - 5 * 60_000)).toEqual([
       { startDate: '2026-12-22', endDate: '2026-12-24' },
     ]);
+  });
+
+  it('keeps the previous session after the write overlap crosses UTC midnight', () => {
+    const last = Date.parse('2026-12-24T00:15:00Z');
+    for (const now of ['2026-12-24T00:25:08Z', '2026-12-24T02:00:08Z']) {
+      expect(buildIntraday5mWindows(Date.parse(now), false, last)).toEqual([
+        { startDate: '2026-12-23', endDate: '2026-12-25' },
+      ]);
+    }
   });
 
   it('resumes from one UTC day before the last persisted bar after a 7-day outage', () => {

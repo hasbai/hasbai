@@ -6,8 +6,10 @@ import {
   formatChartTickMark,
   formatMarketTime,
   getSignalMeta,
+  mergeMarketChart,
   readMarketPrefs,
   writeMarketPrefs,
+  type MarketChartResponse,
   type MarketPrefs,
 } from "./market";
 
@@ -142,5 +144,28 @@ describe("chart local time formatting", () => {
     expect(formatMarketTime(tsMs, "zh-CN", "America/New_York")).toBe("12/22 19:15");
     expect(formatMarketTime(tsMs, "zh-CN")).toMatch(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
     expect(formatMarketTime(null, "zh-CN")).toBe("—");
+  });
+});
+
+describe("mergeMarketChart", () => {
+  function page(times: number[], close: number): MarketChartResponse {
+    return {
+      symbol: "QQQ", tf: "15m", ok: true, days: 7, levels: null, barCount: times.length,
+      candles: times.map((time) => ({ time, open: 100, high: 110, low: 90, close, volume: 50 })),
+      overlays: {
+        superTrend: [], ema20: [], ema50: [],
+        vwap24: times.map((time) => ({ time, value: close })),
+      },
+      signals: times.map((time) => ({ id: time, barTime: time, price: close })) as MarketChartResponse["signals"],
+    };
+  }
+
+  it("keeps paged history and replaces the live candle, overlays and signals without duplicates", () => {
+    const chart = mergeMarketChart(page([1, 2], 100), page([3, 4], 101));
+    const updated = mergeMarketChart(chart, page([4, 5], 102));
+    expect(updated.barCount).toBe(5);
+    expect(updated.candles.map((c) => c.close)).toEqual([100, 100, 101, 102, 102]);
+    expect(updated.overlays.vwap24.map((p) => p.value)).toEqual([100, 100, 101, 102, 102]);
+    expect(updated.signals.map((s) => s.price)).toEqual([100, 100, 101, 102, 102]);
   });
 });

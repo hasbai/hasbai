@@ -541,6 +541,7 @@ test('market page renders TradingView chart, signal markers, filters and dark th
   await expect(page.locator('.signals-table tbody tr')).toHaveCount(2);
   await page.getByRole('tab', { name: '全部', exact: true }).click();
   await page.getByRole('tab', { name: '15m', exact: true }).click();
+  await expect(page.locator('[data-chart-ready="true"]')).toBeVisible();
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
   await page.getByRole('button', { name: '切换深色' }).click();
@@ -565,10 +566,53 @@ test('market page renders TradingView chart, signal markers, filters and dark th
   await page.route('**/api/market/overview', (route) =>
     route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '行情数据暂时不可用' }) }),
   );
-  await page.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0);
+  await expect(page.getByText('盘面持续监控中')).toHaveCount(0);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const notifications = page.getByRole('region', { name: '消息提示' });
   await expect(notifications.getByRole('alert')).toContainText('行情数据暂时不可用');
   await expect(page.locator('main [role="alert"]')).toHaveCount(0);
   await page.getByRole('button', { name: '关闭提示' }).click();
   await expect(notifications).toHaveCount(0);
+});
+
+test('market pages back on drag and refreshes the live candle without losing earlier signals', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/market');
+  await expect(page.locator('[data-chart-ready="true"]')).toBeVisible();
+  const history: number[] = [];
+  await page.route('**/api/market/chart?**', async (route) => {
+    const response = await route.fetch();
+    const chart = await response.json();
+    const before = Number(new URL(route.request().url()).searchParams.get('before'));
+    if (before) {
+      if (history.length >= 2) {
+        await route.fulfill({ json: { ...chart, candles: [], signals: [], barCount: 0 } });
+        return;
+      }
+      history.push(before);
+      chart.candles = chart.candles.map((c: { time: number }, i: number) => ({ ...c, time: before - (64 - i) * 300 }));
+      chart.signals = [{ ...chart.signals[0], id: 100 + history.length, barTime: chart.candles[0].time }];
+      chart.overlays = { superTrend: [], vwap24: [], ema20: [], ema50: [] };
+    } else if (history.length) {
+      chart.candles.at(-1).close = 519.37;
+    }
+    await route.fulfill({ json: chart });
+  });
+  await page.getByRole('tab', { name: '5m', exact: true }).click();
+  const rows = page.locator('.signals-table tbody tr');
+  await expect(rows).toHaveCount(7);
+  const box = (await page.locator('.chart-canvas canvas').first().boundingBox())!;
+  for (let i = 0; i < 3 && history.length < 2; ++i) {
+    await page.mouse.move(box.x + 15, box.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 15, box.y + 80, { steps: 12 });
+    await page.mouse.up();
+  }
+  await expect(rows).toHaveCount(8);
+  expect(history[1]).toBe(history[0] - 64 * 300);
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(61_000);
+  await expect(page.locator('.ohlc-group')).toContainText('519.37');
+  await expect(rows).toHaveCount(8);
 });

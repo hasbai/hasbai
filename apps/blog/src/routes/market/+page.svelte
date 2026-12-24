@@ -22,6 +22,7 @@
     formatPrice,
     getSignalMeta,
     matchesSignalCategory,
+    mergeMarketChart,
     readMarketPrefs,
     sessionTextKey,
     writeMarketPrefs,
@@ -38,7 +39,7 @@
   const notifications = useNotifications();
 
   let overview = $state<MarketOverviewResponse | null>(null);
-  let chart = $state<MarketChartResponse | null>(null);
+  let chart = $state.raw<MarketChartResponse | null>(null);
   let loadError = $state<string | null>(null);
   let loading = $state(false);
 
@@ -51,7 +52,8 @@
   let signalCategory = $state<SignalCategory>("all");
   let focusedSignal = $state<MarketSignal | null>(null);
 
-  let requestSeq = 0;
+  let historyController: AbortController | null = null;
+  let historyDone = false;
   let activeController: AbortController | null = null;
   let syncedData: typeof data | null = null;
   let prefsHydrated = $state(false);
@@ -101,8 +103,21 @@
     selectedSymbol = nextSymbol;
     prefsHydrated = true;
     if (overview && (chart?.symbol !== nextSymbol || chart?.tf !== prefs.tf)) {
-      void fetchChart(nextSymbol, prefs.tf);
+      changeChart();
     }
+    const refreshVisible = () => {
+      if (!document.hidden && !activeController) void refreshAll();
+    };
+    const timer = window.setInterval(refreshVisible, 60_000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("online", refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
+      activeController?.abort();
+      historyController?.abort();
+    };
   });
 
   $effect(() => {
@@ -148,80 +163,85 @@
     { id: "exhaustion", label: "衰竭" },
   ];
 
-  async function fetchChart(nextSymbol: string, nextTf: Timeframe) {
-    const spec = timeframes.find((item) => item.id === nextTf) ?? timeframes[1];
-    const seq = ++requestSeq;
-    activeController?.abort();
+  async function fetchChart(signal: AbortSignal, before?: number): Promise<MarketChartResponse> {
+    const days = timeframes.find((item) => item.id === tf)!.days;
+    const query = new URLSearchParams({ symbol: selectedSymbol, tf, days: String(days) });
+    if (before) query.set("before", String(before));
+    const response = await fetch(`/api/market/chart?${query}`, { signal });
+    if (!response.ok) throw new Error("chart");
+    return response.json();
+  }
+
+  async function loadHistory() {
+    const first = chart?.candles[0]?.time;
+    if (!first || historyDone || historyController) return;
     const controller = new AbortController();
-    activeController = controller;
-    loading = true;
-    loadError = null;
+    historyController = controller;
     try {
-      const res = await fetch(
-        `/api/market/chart?symbol=${encodeURIComponent(nextSymbol)}&tf=${nextTf}&days=${spec.days}`,
-        { signal: controller.signal },
-      );
-      if (seq !== requestSeq || controller.signal.aborted) return;
-      if (!res.ok) {
-        if (chart && (chart.symbol !== nextSymbol || chart.tf !== nextTf)) {
-          chart = null;
-          focusedSignal = null;
-        }
-        loadError = "行情数据暂时不可用";
+      const before = typeof first === "number" ? first : Date.parse(first) / 1000;
+      const older = await fetchChart(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]), before);
+      if (controller.signal.aborted || !chart) return;
+      if (!older.candles.length || older.candles[0].time >= first) {
+        historyDone = true;
         return;
       }
-      const nextChart = (await res.json()) as MarketChartResponse;
-      if (seq !== requestSeq || controller.signal.aborted) return;
-      chart = nextChart;
-      focusedSignal = null;
+      chart = mergeMarketChart(older, chart);
     } catch {
-      if (seq === requestSeq && !controller.signal.aborted) {
-        if (chart && (chart.symbol !== nextSymbol || chart.tf !== nextTf)) {
-          chart = null;
-          focusedSignal = null;
-        }
-        loadError = "行情数据暂时不可用";
-      }
+      if (!controller.signal.aborted) loadError = "行情数据暂时不可用";
     } finally {
-      if (seq === requestSeq) {
-        loading = false;
-      }
+      if (historyController === controller) historyController = null;
     }
   }
 
-  async function refreshAll() {
-    const seq = ++requestSeq;
+  function changeChart() {
+    historyController?.abort();
+    historyController = null;
+    historyDone = false;
+    focusedSignal = null;
+    chart = null;
+    void refreshAll(false);
+  }
+
+  async function refreshAll(includeOverview = true) {
     activeController?.abort();
     const controller = new AbortController();
     activeController = controller;
-    loading = true;
-    loadError = null;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    loading = !chart;
     try {
-      const [ovRes, chRes] = await Promise.all([
-        fetch("/api/market/overview", { signal: controller.signal }),
-        fetch(
-          `/api/market/chart?symbol=${encodeURIComponent(selectedSymbol)}&tf=${tf}&days=${timeframes.find((x) => x.id === tf)?.days ?? 7}`,
-          { signal: controller.signal },
-        ),
-      ]);
-      if (seq !== requestSeq || controller.signal.aborted) return;
-      if (!ovRes.ok || !chRes.ok) {
-        loadError = "行情数据暂时不可用";
-        return;
+      if (includeOverview) {
+        const response = await fetch("/api/market/overview", { signal });
+        if (!response.ok) throw new Error("overview");
+        const next = (await response.json()) as MarketOverviewResponse;
+        if (controller.signal.aborted) return;
+        const previousPoll = activeTicker?.lastPollAt;
+        overview = next;
+        const ticker = next.tickers.find((item) => item.symbol === selectedSymbol);
+        // Check the small overview first. A cached chart that trails it is retried next minute.
+        if (chart?.candles.length && ticker && ticker.lastPollAt === previousPoll && !loadError &&
+            (tf === "1d" || (chart.last5mTs ?? 0) >= ticker.last5mTs)) return;
       }
-      const [nextOv, nextCh] = (await Promise.all([ovRes.json(), chRes.json()])) as [
-        MarketOverviewResponse,
-        MarketChartResponse,
-      ];
-      if (seq !== requestSeq || controller.signal.aborted) return;
-      overview = nextOv;
-      chart = nextCh;
+      const nextChart = await fetchChart(signal);
+      if (controller.signal.aborted) return;
+      if (chart?.last5mTs && nextChart.last5mTs && nextChart.last5mTs < chart.last5mTs) return;
+      // A tab may resume after a longer break than the entire live window.
+      // Start at the fresh page so the missing interval can be fetched on scroll.
+      const last = chart?.candles.at(-1)?.time;
+      if (last !== undefined && nextChart.candles[0]?.time > last) {
+        historyController?.abort();
+        historyController = null;
+        historyDone = false;
+        focusedSignal = null;
+        chart = nextChart;
+      } else {
+        chart = chart ? mergeMarketChart(chart, nextChart) : nextChart;
+      }
+      loadError = null;
     } catch {
-      if (seq === requestSeq && !controller.signal.aborted) {
-        loadError = "行情数据暂时不可用";
-      }
+      if (!controller.signal.aborted) loadError = "行情数据暂时不可用";
     } finally {
-      if (seq === requestSeq) {
+      if (activeController === controller) {
+        activeController = null;
         loading = false;
       }
     }
@@ -230,13 +250,13 @@
   function selectSymbol(sym: string) {
     if (sym === selectedSymbol) return;
     selectedSymbol = sym;
-    void fetchChart(sym, tf);
+    changeChart();
   }
 
   function selectTimeframe(nextTf: Timeframe) {
     if (nextTf === tf) return;
     tf = nextTf;
-    void fetchChart(selectedSymbol, nextTf);
+    changeChart();
   }
 
   function focusSignal(sig: MarketSignal) {
@@ -260,34 +280,7 @@
 </svelte:head>
 
 <section class="wrap market-page">
-  <header class="market-head entrance">
-    <div class="head-title-row">
-      <h1 class="serif">{t("看盘")}</h1>
-      {#if overview}
-        <span class="status-pill" class:live={overview.marketOpen24x5}>
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>{overview.marketOpen24x5 ? t("盘面持续监控中") : t("休市中")}</span>
-        </span>
-      {/if}
-    </div>
-
-    <div class="head-right">
-      {#if activeTicker?.lastPollAt}
-        <span class="updated-at">{t("更新于")} {formatMarketTime(activeTicker.lastPollAt, data.locale, activeTimeZone)}</span>
-      {/if}
-      <Button
-        variant="outline"
-        size="sm"
-        class="refresh-btn"
-        onclick={refreshAll}
-        disabled={loading}
-        aria-label={t("刷新")}
-      >
-        <RefreshCw class={loading ? "size-3.5 spin" : "size-3.5"} aria-hidden="true" />
-        <span>{t("刷新")}</span>
-      </Button>
-    </div>
-  </header>
+  <h1 class="serif market-title entrance">{t("看盘")}</h1>
 
   {#if overview && (overview.watchlist.length > 0 || metrics)}
     <div class="ticker-card entrance">
@@ -438,6 +431,7 @@
         {focusedSignal}
         embedded
         onSelectSignal={focusSignal}
+        onLoadHistory={loadHistory}
       />
     {:else if loading}
       <div class="chart-skeleton" aria-busy="true"></div>
@@ -448,7 +442,7 @@
         </span>
         <p class="empty-text">{loadError ? t(loadError) : t("暂无行情数据")}</p>
         {#if loadError}
-          <Button variant="outline" size="sm" onclick={refreshAll} disabled={loading}>
+          <Button variant="outline" size="sm" onclick={() => refreshAll()} disabled={loading}>
             <RefreshCw class={loading ? "size-3.5 spin" : "size-3.5"} aria-hidden="true" />
             <span>{t("重试")}</span>
           </Button>
@@ -667,76 +661,11 @@
     gap: 20px;
   }
 
-  /* Header */
-  .market-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 16px;
-  }
-  .head-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-  }
-  .head-title-row h1 {
+  .market-title {
     font-size: 30px;
     font-weight: 600;
     line-height: 1.2;
     margin: 0;
-  }
-  .status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-  }
-  .status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #a1a1aa;
-    flex-shrink: 0;
-  }
-  .status-pill.live {
-    color: #15803d;
-    border-color: color-mix(in srgb, #16a34a 28%, var(--border));
-    background: color-mix(in srgb, #16a34a 7%, var(--card));
-  }
-  :global(.dark) .status-pill.live {
-    color: #34d399;
-    border-color: color-mix(in srgb, #34d399 28%, var(--border));
-    background: color-mix(in srgb, #34d399 10%, var(--card));
-  }
-  .status-pill.live .status-dot {
-    background: #16a34a;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #16a34a 20%, transparent);
-  }
-  :global(.dark) .status-pill.live .status-dot {
-    background: #34d399;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #34d399 22%, transparent);
-  }
-  .head-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .updated-at {
-    font-size: 12px;
-    color: var(--muted-foreground);
-    font-variant-numeric: tabular-nums;
-  }
-  :global(.refresh-btn) {
-    gap: 6px;
   }
 
   /* Hero Ticker Card */
@@ -1261,7 +1190,7 @@
       padding-top: 76px;
       gap: 16px;
     }
-    .head-title-row h1 {
+    .market-title {
       font-size: 26px;
     }
     .ticker-card {

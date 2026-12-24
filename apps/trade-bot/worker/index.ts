@@ -100,10 +100,14 @@ export default {
         const symbol = normalizeSymbol(url.searchParams.get('symbol'), 'QQQ');
         const tf = normalizeTimeframe(url.searchParams.get('tf'));
         const days = normalizeDays(tf, url.searchParams.get('days'));
-        const cacheKey = `https://trade-bot.hasbai.xyz/api/market/chart?symbol=${encodeURIComponent(symbol)}&tf=${tf}&days=${days}`;
+        const before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined;
+        if (before !== undefined && (!Number.isInteger(before) || before <= 0 || before > 253402300799)) {
+          return json({ error: '图表参数无效' }, 400);
+        }
+        const cacheKey = `https://trade-bot.hasbai.xyz/api/market/chart?symbol=${encodeURIComponent(symbol)}&tf=${tf}&days=${days}${before ? `&before=${before}` : ''}`;
         return withEdgeCache(cacheKey, ctx, async () => {
           try {
-            const data = await getMarketChart(env.DB, { symbol, tf, days });
+            const data = await getMarketChart(env.DB, { symbol, tf, days, before });
             return json(data, 200, `public, max-age=${MARKET_CACHE_TTL_SEC}, s-maxage=${MARKET_CACHE_TTL_SEC}`);
           } catch (error) {
             console.error({

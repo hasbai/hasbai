@@ -12,6 +12,7 @@ const symbolSchema = z
 const chartQuerySchema = z.object({
   symbol: symbolSchema,
   tf: z.enum(["5m", "15m", "1h", "1d"]).default("15m"),
+  before: z.coerce.number().int().positive().max(253402300799).optional(),
   days: z.coerce.number().int().min(1).max(365).optional(),
 });
 
@@ -88,6 +89,7 @@ marketRoutes.get("/api/market/chart", async (c) => {
   const parsed = chartQuerySchema.safeParse({
     symbol: c.req.query("symbol") || undefined,
     tf: c.req.query("tf") || undefined,
+    before: c.req.query("before"),
     days: c.req.query("days") || undefined,
   });
   if (!parsed.success) {
@@ -98,6 +100,7 @@ marketRoutes.get("/api/market/chart", async (c) => {
     tf: parsed.data.tf,
   });
   if (parsed.data.days !== undefined) qs.set("days", String(parsed.data.days));
+  if (parsed.data.before !== undefined) qs.set("before", String(parsed.data.before));
   const res = await proxyMarket(c.env.platform, `/api/market/chart?${qs.toString()}`);
   c.header("Cache-Control", res.cacheControl);
   return c.json(res.body, res.status as 200 | 503);
