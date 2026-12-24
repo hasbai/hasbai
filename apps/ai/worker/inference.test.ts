@@ -10,14 +10,14 @@ it.each([200,400,429,307])('preserves raw %i status, streaming and metrics witho
  const signal=new AbortController().signal;
  const response=await inference(env,'roleplay',{model:'custom-main/qwen3',messages:[{role:'user',content:'你好'}],stream:true,tools:[{function:{name:'tool'}}]},who,signal);
  expect(response.status).toBe(status);expect(response.headers.get('cf-aig-log-id')).toBe('log');expect(response.headers.has('set-cookie')).toBe(false);expect(response.headers.has('location')).toBe(false);expect(response.body).not.toBeNull();
- const [url,options]=call.mock.calls[0] as [string,any];expect(url).toBe('https://gateway.ai.cloudflare.com/v1/account/default/compat/chat/completions');expect(options.redirect).toBe('manual');expect(options.signal).toBeInstanceOf(AbortSignal);expect(JSON.parse(options.body).model).toBe('custom-main/qwen3');expect(options.headers['cf-aig-byok-alias']).toBe('default');expect(JSON.parse(options.headers['cf-aig-metadata'])).toEqual({app:'tavern',username:'用户名😀',task:'roleplay'});expect(options.headers['cf-aig-event-id']).toBe('request');expect(options.headers['cf-aig-max-attempts']).toBe('1');expect(options.headers['cf-aig-collect-log-payload']).toBe('true');expect(call.mock.calls).toHaveLength(1);expect(await response.text()).toBe('data: first\n\n');
+ const [url,options]=call.mock.calls[0] as [string,any];expect(url).toBe('https://gateway.ai.cloudflare.com/v1/account/default/compat/chat/completions');expect(options.redirect).toBe('manual');expect(options.signal).toBeInstanceOf(AbortSignal);expect(JSON.parse(options.body).model).toBe('custom-main/qwen3');expect(options.headers['cf-aig-byok-alias']).toBe('default');expect(JSON.parse(options.headers['cf-aig-metadata'])).toEqual({app:'tavern',task:'roleplay'});expect(options.headers['cf-aig-event-id']).toBe('request');expect(options.headers['cf-aig-max-attempts']).toBe('1');expect(options.headers['cf-aig-collect-log-payload']).toBe('true');expect(call.mock.calls).toHaveLength(1);expect(await response.text()).toBe('data: first\n\n');
 });
 it('translates with the discovered default model and sends the provider passthrough BYOK alias for images',async()=>{
  const call=stubUpstream();
  await inference(env,'translate',{model:'other'}, {...who,app:'blog'},new AbortController().signal);
- const [translate]=inferCalls(call);expect(translate[0]).toContain('/default/compat/');expect(JSON.parse(String(translate[1]?.body)).model).toBe('custom-main/qwen3');
+ const [translate]=inferCalls(call);expect(JSON.parse(new Headers(translate[1]?.headers).get('cf-aig-metadata')!)).toEqual({app:'blog',task:'translate'});expect(translate[0]).toContain('/default/compat/');expect(JSON.parse(String(translate[1]?.body)).model).toBe('custom-main/qwen3');
  await inference(env,'character-avatar',{model:'gpt-image-2.5-flare'}, {...who,app:'images'},new AbortController().signal);
- const image=call.mock.calls.at(-1)!;expect(image[0]).toContain('/default/custom-codex/images/generations');expect(new Headers(image[1]?.headers).get('cf-aig-byok-alias')).toBe('default');
+ const image=call.mock.calls.at(-1)!;expect(JSON.parse(new Headers(image[1]?.headers).get('cf-aig-metadata')!)).toEqual({app:'images',task:'character-avatar'});expect(image[0]).toContain('/default/custom-codex/images/generations');expect(new Headers(image[1]?.headers).get('cf-aig-byok-alias')).toBe('default');
 });
 it('rejects unknown models and application/task combinations before spending tokens',async()=>{
  const call=stubUpstream();
@@ -27,7 +27,7 @@ it('rejects unknown models and application/task combinations before spending tok
 it('keeps Workers AI embeddings inside the same Worker and Gateway with verified attribution',async()=>{
  const run=vi.fn().mockResolvedValue({data:[[1,2]]}),signal=new AbortController().signal;
  const response=await inference({...env,AI:{run}} as unknown as Env,'embedding',{text:['灯塔']},who,signal);
- expect(await response.json()).toEqual({data:[[1,2]]});expect(run).toHaveBeenCalledWith('@cf/baai/bge-m3',{text:['灯塔']},expect.objectContaining({signal,gateway:expect.objectContaining({id:'default',eventId:'request',metadata:{app:'tavern',username:'用户名😀',task:'embedding'}})}));
+ expect(await response.json()).toEqual({data:[[1,2]]});expect(run).toHaveBeenCalledWith('@cf/baai/bge-m3',{text:['灯塔']},expect.objectContaining({signal,gateway:expect.objectContaining({id:'default',eventId:'request',metadata:{app:'tavern',task:'embedding'}})}));
 });
 it('forwards cancellation and does not retry network failures',async()=>{
  const abort=new AbortController(),call=stubUpstream((_url,options)=>new Promise<Response>((_,reject)=>options.signal!.addEventListener('abort',()=>reject(Error('aborted')),{once:true})));

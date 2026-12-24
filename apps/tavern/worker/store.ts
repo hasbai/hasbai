@@ -27,7 +27,10 @@ export function currentMessages(messages:Message[]):Message[] {
 }
 export async function ownedBooks(env:Env,owner:string,ids:unknown) {
  const list=strings(ids);if (!Array.isArray(ids) || ids.length!==list.length || list.length>10 || new Set(list).size!==list.length) throw new HttpError(400,'世界书选择无效');
- const rows:BookRow[]=[];for(const id of list){const r=await env.DB.prepare('SELECT * FROM worldbooks WHERE owner=? AND id=?').bind(owner,id).first<BookRow>();if(!r)throw new HttpError(400,'世界书不存在');rows.push(r);}return rows;
+ if(!list.length)return [];
+ const {results}=await env.DB.prepare('SELECT b.* FROM json_each(?) j JOIN worldbooks b ON b.id=j.value AND b.owner=? ORDER BY j.key').bind(JSON.stringify(list),owner).all<BookRow>();
+ if(results.length!==list.length)throw new HttpError(400,'世界书不存在');
+ return results;
 }
 export async function installCard(env:Env,owner:string,bytes:Uint8Array,filename:string,source='',sourceUrl='',sourceId='',images:CharacterImages={},request?:Request) {
  const imported=importCard(bytes,filename),card=imported.card;

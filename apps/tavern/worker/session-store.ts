@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS turn_snapshots (message_id TEXT PRIMARY KEY, before_j
 CREATE TABLE IF NOT EXISTS director_synopsis (session_id TEXT PRIMARY KEY, value_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_projections (message_id TEXT PRIMARY KEY, value_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_activities(id TEXT PRIMARY KEY,message_id TEXT,ordinal INTEGER NOT NULL,value_json TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS activity_message ON agent_activities(message_id);
 CREATE TABLE IF NOT EXISTS generation_drafts (message_id TEXT PRIMARY KEY, content TEXT NOT NULL);
 `;
 export type TurnSnapshot={message_id:string;before_json:string;after_json:string|null;steps_json:string};
@@ -54,12 +55,30 @@ export class SessionStore {
  synopsis():string|null{return this.rows<{value_json:string}>('SELECT value_json FROM director_synopsis WHERE session_id=?',this.id)[0]?.value_json??null;}
  saveSynopsis(assistantId:string,summary:Summary){if(!this.pending(assistantId))return false;this.write('INSERT INTO director_synopsis VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET value_json=excluded.value_json',this.id,JSON.stringify(summary));return true;}
  state(history:Message[]=storyMessages(this.messages())):StoryState{for(const m of [...history].reverse()){const s=this.snapshot(m.id);if(s?.after_json)return normalizeState(JSON.parse(s.after_json));}return emptyState();}
- before(id:string):StoryState{const s=this.snapshot(id);return s?normalizeState(JSON.parse(s.before_json)):this.state(storyMessages(this.messages()).filter(m=>m.ordinal<(this.findMessage(id)?.ordinal??0)));}
+ before(id:string):StoryState{const s=this.snapshot(id);return s?normalizeState(JSON.parse(s.before_json)):this.stateBeforeOrdinal(this.findMessage(id)?.ordinal??0);}
+ private stateBeforeOrdinal(ordinal:number){return this.state(storyMessages(this.messages()).filter(m=>m.ordinal<ordinal));}
  beginState(id:string,state:StoryState){if(!this.pending(id))throw new HttpError(409,'生成已停止');this.write('INSERT INTO turn_snapshots(message_id,before_json) VALUES(?,?)',id,stableJson(state));}
  saveSteps(id:string,steps:ToolStep[]){if(!this.pending(id))return false;this.write('UPDATE turn_snapshots SET steps_json=? WHERE message_id=?',JSON.stringify(steps),id);return true;}
- activities():AgentActivity[]{const events:AgentActivity[]=this.rows<{value_json:string}>('SELECT value_json FROM agent_activities ORDER BY rowid').map(r=>JSON.parse(r.value_json));for(const snapshot of this.snapshots()){const m=this.findMessage(snapshot.message_id);if(!m)continue;for(const step of JSON.parse(snapshot.steps_json) as ToolStep[]){const id=m.id+':'+step.call.id;if(!events.some(e=>e.id===id))events.push({id,messageId:m.id,ordinal:m.ordinal,kind:'tool',title:step.call.function.name,status:'completed',input:{arguments:step.call.function.arguments},result:step.result,createdAt:m.created_at});}}return events;}
+ findActivity(id:string):AgentActivity|undefined{
+  const row=this.rows<{value_json:string}>('SELECT value_json FROM agent_activities WHERE id=?',id)[0];
+  return row?JSON.parse(row.value_json):undefined;
+ }
+ activities():AgentActivity[]{
+  const events:AgentActivity[]=this.rows<{value_json:string}>('SELECT value_json FROM agent_activities ORDER BY rowid').map(r=>JSON.parse(r.value_json));
+  const seen=new Set(events.map(e=>e.id));
+  // Older turns only stored tool events on the snapshot. Never load before/after state for the timeline.
+  const legacy=this.rows<{id:string;ordinal:number;created_at:number;steps_json:string}>(
+   "SELECT m.id,m.ordinal,m.created_at,s.steps_json FROM turn_snapshots s JOIN messages m ON m.id=s.message_id WHERE m.session_id=? AND s.steps_json<>'[]' ORDER BY s.rowid",this.id);
+  for(const m of legacy)for(const step of JSON.parse(m.steps_json) as ToolStep[]){
+   const id=m.id+':'+step.call.id;
+   if(seen.has(id))continue;
+   seen.add(id);
+   events.push({id,messageId:m.id,ordinal:m.ordinal,kind:'tool',title:step.call.function.name,status:'completed',input:{arguments:step.call.function.arguments},result:step.result,createdAt:m.created_at});
+  }
+  return events;
+ }
  activity(value:AgentActivity){this.write('INSERT INTO agent_activities VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET value_json=excluded.value_json',value.id,value.messageId,value.ordinal,JSON.stringify(value));}
- settleActivities(messageId:string|null,status:'error'|'stopped',error:string){for(const a of this.activities())if(a.messageId===messageId&&a.status==='running')this.activity({...a,status,error});}
+ settleActivities(messageId:string|null,status:'error'|'stopped',error:string){for(const row of this.rows<{value_json:string}>("SELECT value_json FROM agent_activities WHERE message_id IS ? AND json_extract(value_json,'$.status')='running'",messageId))this.activity({...JSON.parse(row.value_json),status,error});}
  /** A single linear history: every derived source at/after the cut is invalidated. */
  truncate(messageId:string,action:'edit'|'delete'|'regenerate',content?:string,claimedBy?:string){const mutate=()=>{
   if(claimedBy){if(!this.owns(claimedBy))throw new HttpError(409,'会话生成已接管');}else this.idle();
@@ -104,14 +123,15 @@ export class SessionStore {
   this.write("UPDATE messages SET content=COALESCE((SELECT content FROM generation_drafts WHERE message_id=messages.id),content),status='aborted',finish_reason=CASE WHEN status='aborted' AND finish_reason IS NOT NULL THEN finish_reason ELSE ? END,candidates_json=NULL WHERE session_id=? AND (status='pending' OR (status='aborted' AND EXISTS(SELECT 1 FROM generation_drafts WHERE message_id=messages.id)))"+(assistantId?' AND id=?':''),reason,this.id,...(assistantId?[assistantId]:[]));
   this.write('DELETE FROM generation_drafts WHERE message_id IN (SELECT id FROM messages WHERE session_id=?'+(assistantId?' AND id=?':'')+')',this.id,...(assistantId?[assistantId]:[]));
  }
- recover(assistantId?:string){this.transaction(()=>{if(assistantId&&!this.owns(assistantId))return;this.recoverDrafts(assistantId);for(const a of this.activities())if(a.status==='running')this.activity({...a,status:'error',error:'运行中断，未自动重试'});this.write('UPDATE sessions SET generation_id=NULL,generation_until=NULL WHERE id=?'+(assistantId?' AND generation_id=?':''),this.id,...(assistantId?[assistantId]:[]));});}
+ recover(assistantId?:string){this.transaction(()=>{if(assistantId&&!this.owns(assistantId))return;this.recoverDrafts(assistantId);for(const row of this.rows<{value_json:string}>("SELECT value_json FROM agent_activities WHERE json_extract(value_json,'$.status')='running'"))this.activity({...JSON.parse(row.value_json),status:'error',error:'运行中断，未自动重试'});this.write('UPDATE sessions SET generation_id=NULL,generation_until=NULL WHERE id=?'+(assistantId?' AND generation_id=?':''),this.id,...(assistantId?[assistantId]:[]));});}
  claim(assistantId:string,now:number){return this.transaction(()=>{
   const r=this.get();if(r.generation_id&&(r.generation_until??0)>now)return false;
   this.recoverDrafts(undefined,'expired');
   this.write('UPDATE sessions SET generation_id=?,generation_until=?,updated_at=? WHERE id=?',assistantId,now+180000,now,this.id);
   this.write("UPDATE messages SET status='aborted',finish_reason='expired' WHERE session_id=? AND status='pending'",this.id);this.dirty();return true;
  });}
- owns(assistantId:string){return this.get().generation_id===assistantId;}
+ owns(assistantId:string){return !!this.rows('SELECT 1 FROM sessions JOIN session_meta USING(id) WHERE id=? AND deleted=0 AND generation_id=?',this.id,assistantId)[0];}
+ generationId(){return this.rows<{generation_id:string|null}>('SELECT generation_id FROM sessions WHERE id=?',this.id)[0].generation_id;}
  renew(assistantId:string){return this.write('UPDATE sessions SET generation_until=? WHERE id=? AND generation_id=?',Date.now()+180000,this.id,assistantId)>0;}
  release(assistantId:string){this.write('UPDATE sessions SET generation_id=NULL,generation_until=NULL WHERE id=? AND generation_id=?',this.id,assistantId);}
  start(assistantId:string,user:Message|undefined,assistant:Message,state?:StoryState,regenerateId?:string){this.transaction(()=>{

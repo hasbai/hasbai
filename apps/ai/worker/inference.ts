@@ -2,7 +2,7 @@ import type { AITask } from '@hasbai/ai';
 import { HttpError } from './http';
 import { chatModel } from './models';
 
-export type Attribution = {app: 'tavern' | 'blog' | 'images' | 'ai'; username: string; requestId: string};
+export type Attribution = {app: 'tavern' | 'blog' | 'images' | 'ai'; requestId: string};
 const tasks: Record<Attribution['app'], readonly string[]> = {
   tavern: ['roleplay', 'character-generation', 'embedding'], blog: ['translate'],
   images: ['image-generation', 'character-avatar', 'character-portrait'],
@@ -13,8 +13,8 @@ export function validateTask(task: string, app: Attribution['app']): asserts tas
 }
 export async function inference(env: Env, task: AITask, input: Record<string, unknown>, who: Attribution, signal: AbortSignal) {
   validateTask(task, who.app);
-  const metadata = {...who, task};
-  const {requestId, ...logMetadata} = metadata;
+  const {app, requestId} = who;
+  const logMetadata = {app, task};
   const gateway = env.AIG_GATEWAY_ID;
   if (task === 'embedding') {
     if (!Array.isArray(input.text) || !input.text.length || !input.text.every(t => typeof t === 'string')) throw new HttpError(400, '向量输入必须是文本数组');
@@ -37,8 +37,16 @@ export async function inference(env: Env, task: AITask, input: Record<string, un
     'cf-aig-metadata': JSON.stringify(logMetadata).replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')),
   };
   if (path.startsWith('custom-') || model.startsWith('custom-')) headers['cf-aig-byok-alias'] = 'default';
+  // Gateway stores the request payload too. Keep caller identity out of both paths.
+  const payload = {...input};
+  delete payload.username;
+  if (payload.metadata && typeof payload.metadata === 'object' && !Array.isArray(payload.metadata)) {
+    const metadata = {...payload.metadata as Record<string, unknown>};
+    delete metadata.username;
+    payload.metadata = metadata;
+  }
   const response = await fetch(`https://gateway.ai.cloudflare.com/v1/${env.CLOUDFLARE_ACCOUNT_ID}/${gateway}/${path}`, {
-    method: 'POST', redirect: 'manual', signal, headers, body: JSON.stringify({...input, model}),
+    method: 'POST', redirect: 'manual', signal, headers, body: JSON.stringify({...payload, model}),
   });
   // Preserve streaming, upstream status and metric headers with native zero-copy passthrough.
   const outgoing = new Headers();

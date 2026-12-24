@@ -15,7 +15,13 @@ async function chatTarget(env: Env): Promise<Target> {
   // A pinned default that is not discovered must not silently move traffic to another provider.
   return {models, fallback: env.DEFAULT_CHAT_MODEL ? models.find(model => model.id === env.DEFAULT_CHAT_MODEL) : models[0]};
 }
-export async function modelList(env: Env) {
+export async function modelList(env: Env, contextModel?: string | null) {
+  // Capacity lookup is advisory. Dynamic routes have no fixed provider context.
+  // Inference still verifies the current deployment through assertRoute.
+  if (contextModel) {
+    const data = contextModel.startsWith('dynamic/') ? [] : (await discoverModels(env)).filter(m => m.id === contextModel);
+    return Response.json({data}, {headers: {'Cache-Control': 'no-store'}});
+  }
   const [models,routes] = await Promise.allSettled([discoverModels(env),routeModels(env)]);
   if(models.status==='rejected' && routes.status==='rejected')throw new HttpError(503,'模型目录暂不可用，请稍后重试');
   const entries = [...(models.status==='fulfilled'?models.value:[]),...(routes.status==='fulfilled'?routes.value:[]),...fixed];

@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, SAMPLING_TEMPLATES } from '../shared/types';
 import { explicitContextLimit, errorFeedback } from './generation';
 let db: DatabaseSync, env: Env, work: Promise<unknown>[];
 const ctx = { waitUntil: (p: Promise<unknown>) => { work.push(p); } };
-function stmt(sql: string, values: unknown[] = []): D1PreparedStatement { return { bind: (...v: unknown[]) => stmt(sql, v), first: async () => db.prepare(sql).get(...values as never[]) ?? null, run: async () => { db.prepare(sql).run(...values as never[]); return { meta: { changes: 1 } }; } } as D1PreparedStatement; }
+function stmt(sql: string, values: unknown[] = []): D1PreparedStatement { return { bind: (...v: unknown[]) => stmt(sql, v), all: async () => ({results:db.prepare(sql).all(...values as never[])}), first: async () => db.prepare(sql).get(...values as never[]) ?? null, run: async () => { db.prepare(sql).run(...values as never[]); return { meta: { changes: 1 } }; } } as D1PreparedStatement; }
 const catalogBody = { data: [
  { id: 'dynamic/rp', name: 'rp', type: 'chat', provider: 'dynamic' },
  { id: 'default', name: '平台默认 · qwen3', type: 'chat', target: 'custom-main/qwen3', context_tokens: 32768 },
@@ -31,6 +31,12 @@ it('resolves default to its target for context and falls back to 32768 when cont
  expect(await capabilities(env,ctx,'dynamic/rp')).toMatchObject({contextTokens:32768,source:'default:context',modelId:'dynamic/rp'});
  vi.mocked(env.AI_SERVICE.fetch).mockRejectedValue(new Error('down'));
  expect(await capabilities(env,ctx,'default')).toMatchObject({contextTokens:32768,source:'default:context',modelId:'default'});
+});
+it('reads all model capacity feedback in one query and validates selections without loading feedback',async()=>{
+ await recordFeedback(env,await capabilities(env,ctx,'default'),{contextLimit:4096});
+ const prepare=vi.spyOn(env.DB,'prepare');
+ expect((await modelOptions(env,ctx)).map(m=>m.contextTokens)).toEqual([null,4096,4096,null]);
+ await validateModel(env,ctx,'default');expect(prepare).toHaveBeenCalledTimes(1);
 });
 it('uses explicit upstream limits without automatically retrying inference', async () => {
  expect(explicitContextLimit('maximum context length is 8192 tokens')).toBe(8192);expect(explicitContextLimit('you used 8192 prompt tokens')).toBeUndefined();

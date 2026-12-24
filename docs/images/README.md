@@ -12,7 +12,7 @@
 
 ## AI 生成与 API
 
-经 `AI_SERVICE` 调用 [统一 AI Worker](../ai/README.md)（上游 `default/custom-codex/images/generations`）。Gateway 记录 `app=images`、`task` 与 `username`。服务端只接受以下模型，未知模型返回 400：
+经 `AI_SERVICE` 调用 [统一 AI Worker](../ai/README.md)（上游 `default/custom-codex/images/generations`）。Gateway 元数据只含 `app=images` 和 `task`。服务端只接受以下模型，未知模型返回 400：
 
 | 模型 ID | UI 名称 | 用途与默认尺寸 |
 | --- | --- | --- |
