@@ -542,7 +542,7 @@ describe('evaluateMarket signal engine', () => {
         entryPrice: 100,
         entryKind: direction === 1 ? 'TREND_BULL' : 'TREND_BEAR',
       };
-      return { ...market, bars5m, prevState: nextState };
+      return { ...market, bars5m, prevState: nextState, exitOnProfitable15mFlip: true };
     }
 
     it('waits for the 15m close, exits a profitable position once and labels the Telegram title', () => {
@@ -585,8 +585,9 @@ describe('evaluateMarket signal engine', () => {
       expect(result.nextState.openPosition).toEqual(position);
     });
 
-    it('keeps the original position until the 1H flip when 15m exits are disabled', () => {
-      const input = { ...flipFixture(), exitOnProfitable15mFlip: false };
+    it('keeps the original position until the 1H flip by default', () => {
+      const { bars5m, prevState, symbol, bars1d, snapshot } = flipFixture();
+      const input = { bars5m, prevState, symbol, bars1d, snapshot };
       const quarter = evaluateMarket(input);
       expect(quarter.nextState.st15m?.direction).toBe(-direction);
       expect(quarter.signals).toHaveLength(0);

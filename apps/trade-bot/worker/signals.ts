@@ -257,7 +257,7 @@ export function evaluateMarket(params: {
   snapshot: QuoteSnapshot | null;
   prevState: TickerEvalState;
   asOfTs?: number;
-  /** Disable only to replay the previous 1H-only exit rule in the backtester. */
+  /** Opt in only for research. The Worker keeps 1H exits. */
   exitOnProfitable15mFlip?: boolean;
 }): { signals: MarketSignal[]; nextState: TickerEvalState; metrics: TickerMetricsSnapshot | null } {
   const { symbol, bars5m, bars1d, snapshot, prevState, asOfTs } = params;
@@ -548,7 +548,7 @@ export function evaluateMarket(params: {
 
     // The 1H event at this close has priority. Never exit a position opened on this same bar.
     if (
-      params.exitOnProfitable15mFlip !== false &&
+      params.exitOnProfitable15mFlip === true &&
       runningPos && runningPos.entryTs < fire15mTs &&
       st15Flip && m15St.direction[j] === -runningPos.direction &&
       (bar15.close - runningPos.entryPrice) * runningPos.direction > 0
