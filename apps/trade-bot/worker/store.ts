@@ -113,10 +113,10 @@ export async function getEnabledTickers(db: D1Database, defaultTickersCsv: strin
   return seeded.results.map((r) => r.symbol);
 }
 
-export async function getLatestBar5mTs(db: D1Database, symbol: string): Promise<number | null> {
+export async function getLatestBar5mTs(db: D1Database, symbol: string, beforeTs = Number.MAX_SAFE_INTEGER): Promise<number | null> {
   const row = await db
-    .prepare('SELECT ts FROM bars_5m WHERE symbol = ? ORDER BY ts DESC LIMIT 1')
-    .bind(symbol)
+    .prepare('SELECT ts FROM bars_5m WHERE symbol = ? AND ts < ? ORDER BY ts DESC LIMIT 1')
+    .bind(symbol, beforeTs)
     .first<{ ts: number }>();
   return typeof row?.ts === 'number' ? row.ts : null;
 }

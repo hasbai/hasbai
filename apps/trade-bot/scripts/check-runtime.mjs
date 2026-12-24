@@ -491,6 +491,14 @@ try {
     assert.equal(chartBody.ok, true);
     assert.equal(chartBody.tf, tf);
     assert.ok(chartBody.candles.length > 0, `expected candles for tf=${tf}`);
+    const boundary = chartBody.candles.at(-2).time;
+    const before = tf === '1d' ? Date.parse(boundary) / 1000 : boundary;
+    const page = await runtime.dispatchFetch(`https://trade-bot.test/api/market/chart?symbol=QQQ&tf=${tf}&before=${before}`);
+    assert.equal(page.status, 200);
+    const older = await page.json();
+    assert.deepEqual(older.candles.at(-1), chartBody.candles.at(-3));
+    assert.ok(older.signals.every((signal) => signal.barTime < boundary));
+    assert.ok(Object.values(older.overlays).flat().every((point) => point.time < boundary));
   }
 
   const sigListRes = await runtime.dispatchFetch('https://trade-bot.test/api/market/signals?symbol=QQQ&limit=20');

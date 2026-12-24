@@ -132,6 +132,7 @@ export type MarketChartResponse = {
   tf: Timeframe;
   days: number;
   barCount: number;
+  last5mTs?: number;
   candles: ChartCandle[];
   overlays: {
     superTrend: ChartOverlayPoint[];
@@ -275,6 +276,30 @@ export function formatPct(value: number | null | undefined, digits = 2): string 
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(digits)}%`;
+}
+
+// Pages are ordered oldest first. Replace the entire overlapping tail, including
+// corrections to an in-progress 15m/1h candle, its indicators and signal outcomes.
+export function mergeMarketChart(older: MarketChartResponse, newer: MarketChartResponse): MarketChartResponse {
+  const start = newer.candles[0]?.time;
+  if (start === undefined) return older;
+  if (older.symbol !== newer.symbol || older.tf !== newer.tf) return newer;
+  const join = <T extends { time: number | string }>(left: T[], right: T[]) =>
+    left.filter((point) => point.time < start).concat(right);
+  const candles = join(older.candles, newer.candles);
+  const ids = new Set(newer.signals.map((signal) => signal.id));
+  return {
+    ...newer,
+    candles,
+    barCount: candles.length,
+    overlays: {
+      superTrend: join(older.overlays.superTrend, newer.overlays.superTrend),
+      vwap24: join(older.overlays.vwap24, newer.overlays.vwap24),
+      ema20: join(older.overlays.ema20, newer.overlays.ema20),
+      ema50: join(older.overlays.ema50, newer.overlays.ema50),
+    },
+    signals: older.signals.filter((s) => s.barTime < start && !ids.has(s.id)).concat(newer.signals),
+  };
 }
 
 export const MARKET_TIMEFRAMES: ReadonlyArray<{ id: Timeframe; label: string; days: number }> = [

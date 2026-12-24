@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { ui } from "$lib/i18n";
   import {
     formatChartCrosshairTime,
@@ -36,6 +36,7 @@
     focusedSignal = null,
     embedded = false,
     onSelectSignal,
+    onLoadHistory,
   }: {
     candles: ChartCandle[];
     overlays: {
@@ -53,6 +54,7 @@
     showSignals?: boolean;
     focusedSignal?: MarketSignal | null;
     embedded?: boolean;
+    onLoadHistory?: () => void;
     onSelectSignal?: (signal: MarketSignal) => void;
   } = $props();
 
@@ -73,7 +75,7 @@
   let ema50Series: ISeriesApi<"Line"> | null = null;
   let markersPlugin: ISeriesMarkersPluginApi<Time> | null = null;
   let priceLines: IPriceLine[] = [];
-  let lastDatasetKey = "";
+  let previousCandles: ChartCandle[] = [];
 
   const activeCandle = $derived(hoveredCandle ?? candles[candles.length - 1] ?? null);
   const candleChangePct = $derived(
@@ -158,6 +160,8 @@
     if (!chart || !lcModule || !candleSeries || !volumeSeries || !stSeries || !vwapSeries || !ema20Series || !ema50Series) return;
     const p = palette(dark);
 
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
     candleSeries.setData(
       candles.map((c) => ({
         time: c.time as Time,
@@ -268,11 +272,18 @@
       markersPlugin.setMarkers(sortedMarkers);
     }
 
-    const datasetKey = `${tf}:${candles.length}:${candles[0]?.time ?? ""}:${candles[candles.length - 1]?.time ?? ""}`;
-    if (candles.length > 0 && datasetKey !== lastDatasetKey) {
-      lastDatasetKey = datasetKey;
-      chart.timeScale().fitContent();
+    if (!previousCandles.length || previousCandles[previousCandles.length - 1].time < candles[0].time) {
+      if (candles.length <= 120) scale.fitContent();
+      else scale.setVisibleLogicalRange({ from: candles.length - 120, to: candles.length + 3 });
+    } else if (range && previousCandles !== candles) {
+      // A prepend shifts logical indices. Follow appended bars only at the live edge.
+      const prepended = candles.findIndex((c) => c.time === previousCandles[0].time);
+      const offset = range.to >= previousCandles.length - 1
+        ? candles.length - previousCandles.length
+        : Math.max(0, prepended);
+      scale.setVisibleLogicalRange({ from: range.from + offset, to: range.to + offset });
     }
+    previousCandles = candles;
   }
 
   function focusOnSignal(sig: MarketSignal) {
@@ -309,7 +320,7 @@
   $effect(() => {
     const sig = focusedSignal;
     if (ready && sig) {
-      focusOnSignal(sig);
+      untrack(() => focusOnSignal(sig));
     }
   });
 
@@ -415,6 +426,10 @@
 
       markersPlugin = lc.createSeriesMarkers(candleSeries, []);
 
+      chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+        if (range && range.from <= 16) untrack(() => onLoadHistory?.());
+      });
+
       chart.subscribeCrosshairMove((param) => {
         if (!param.time) {
           hoveredCandle = null;
@@ -437,9 +452,6 @@
         const rect = entries[0]?.contentRect;
         if (rect && rect.width > 0 && rect.height > 0 && chart) {
           chart.applyOptions({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
-          if (!focusedSignal && candles.length > 0) {
-            chart.timeScale().fitContent();
-          }
         }
       });
       resizeObserver.observe(container);
@@ -450,7 +462,6 @@
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
       ready = true;
-      updateData();
     })();
 
     return () => {

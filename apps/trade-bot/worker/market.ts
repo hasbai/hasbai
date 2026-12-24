@@ -305,9 +305,9 @@ export async function getMarketOverview(db: D1Database, defaultTickersCsv: strin
 
 export async function getMarketChart(
   db: D1Database,
-  params: { symbol: string; tf: Timeframe; days: number },
+  params: { symbol: string; tf: Timeframe; days: number; before?: number },
 ) {
-  const { symbol, tf, days } = params;
+  const { symbol, tf, days, before } = params;
   const stateRow = await db
     .prepare('SELECT metrics_json FROM ticker_state WHERE symbol = ?')
     .bind(symbol)
@@ -323,9 +323,10 @@ export async function getMarketChart(
     : null;
 
   if (tf === '1d') {
+    const beforeDate = before ? new Date(before * 1000).toISOString().slice(0, 10) : '9999-12-31';
     const res = await db
-      .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? ORDER BY date DESC LIMIT ?')
-      .bind(symbol, days + 60)
+      .prepare('SELECT date, open, high, low, close, volume FROM bars_1d WHERE symbol = ? AND date < ? ORDER BY date DESC LIMIT ?')
+      .bind(symbol, beforeDate, days + 60)
       .all<{ date: string; open: number; high: number; low: number; close: number; volume: number }>();
     const full = [...res.results].reverse();
     if (full.length === 0) {
@@ -379,6 +380,10 @@ export async function getMarketChart(
       .bind(symbol, firstMs, lastMs)
       .all<RawSignalDbRow>();
     const signals = sigRes.results
+      .filter(({ ts }) => {
+        const date = getEtDate(ts);
+        return date >= visible[0].date && date < beforeDate;
+      })
       .map((row) => {
         const barTime = snapSignalToCandleTime(row.ts, candles, '1d');
         return barTime === null ? null : mapSignalRow(row, barTime);
@@ -398,7 +403,9 @@ export async function getMarketChart(
     };
   }
 
-  const latestTs = await getLatestBar5mTs(db, symbol);
+  const barMs = TIMEFRAME_LIMITS[tf].barMs;
+  const beforeTs = before ? Math.floor(before * 1000 / barMs) * barMs : undefined;
+  const latestTs = await getLatestBar5mTs(db, symbol, beforeTs);
   if (latestTs === null) {
     return {
       ok: true,
@@ -413,9 +420,9 @@ export async function getMarketChart(
     };
   }
 
-  const cutoffTs = latestTs - days * DAY_MS;
+  const cutoffTs = Math.floor(latestTs / barMs) * barMs - days * DAY_MS;
   const loadSinceTs = cutoffTs - WARMUP_INTRADAY_DAYS * DAY_MS;
-  const raw5m = await loadRecentBars5m(db, symbol, loadSinceTs);
+  const raw5m = await loadRecentBars5m(db, symbol, loadSinceTs, latestTs);
   if (raw5m.length === 0) {
     return {
       ok: true,
@@ -492,7 +499,6 @@ export async function getMarketChart(
 
   const firstTs = visibleBars.length > 0 ? visibleBars[0].ts : cutoffTs;
   const lastTs = visibleBars.length > 0 ? visibleBars[visibleBars.length - 1].ts : latestTs;
-  const barMs = TIMEFRAME_LIMITS[tf].barMs;
   const sigRes = await db
     .prepare(
       `SELECT id, symbol, ts, kind, direction, session, price, reason, details_json, delivery_status,
@@ -501,7 +507,7 @@ export async function getMarketChart(
        WHERE symbol = ? AND ts >= ? AND ts <= ?
        ORDER BY ts ASC, id ASC`,
     )
-    .bind(symbol, firstTs, lastTs + barMs)
+    .bind(symbol, firstTs, lastTs + barMs - 1)
     .all<RawSignalDbRow>();
   const signals = sigRes.results
     .map((row) => {
@@ -516,6 +522,7 @@ export async function getMarketChart(
     tf,
     days,
     barCount: candles.length,
+    last5mTs: latestTs,
     candles,
     overlays: {
       superTrend: stPointsFull.filter((p) => Number(p.time) >= cutoffSec),

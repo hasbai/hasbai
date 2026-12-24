@@ -19,7 +19,7 @@ describe("marketRoutes", () => {
     delete process.env.TRADE_BOT_API_URL;
     try {
       const fetchMock = vi.fn(async (req: Request) => {
-        expect(req.url).toBe("https://trade-bot.hasbai.xyz/api/market/chart?symbol=QQQ&tf=15m&days=7");
+        expect(req.url).toBe("https://trade-bot.hasbai.xyz/api/market/chart?symbol=QQQ&tf=15m&days=7&before=1798071300");
         return Response.json({ ok: true, symbol: "QQQ", tf: "15m", candles: [] });
       });
       const platform = {
@@ -27,7 +27,7 @@ describe("marketRoutes", () => {
       } as unknown as App.Platform;
 
       const app = makeApp(platform);
-      const res = await app.request("/api/market/chart?symbol=qqq&tf=15m&days=7");
+      const res = await app.request("/api/market/chart?symbol=qqq&tf=15m&days=7&before=1798071300");
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, symbol: "QQQ", tf: "15m", candles: [] });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -38,6 +38,7 @@ describe("marketRoutes", () => {
 
   it("rejects invalid query parameters with 400", async () => {
     const app = makeApp();
+    expect((await app.request("/api/market/chart?before=-1")).status).toBe(400);
     expect((await app.request("/api/market/chart?tf=4h")).status).toBe(400);
     expect((await app.request("/api/market/chart?symbol=bad;sql")).status).toBe(400);
     expect((await app.request("/api/market/signals?limit=999")).status).toBe(400);
