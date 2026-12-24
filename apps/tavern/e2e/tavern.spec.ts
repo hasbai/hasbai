@@ -60,7 +60,7 @@ async function fixture(page:Page,{empty=false,fail=false,delay=false,streamDelay
   else if(p==='/api/sessions/s1/command'){const compress=body.content==='/compress';if(compress){estimatedTokens=4200;coveredMessages=3;}activities.push({id:body.requestId,messageId:null,ordinal:messages.at(-1)?.ordinal??-1,kind:compress?'compression':'status',title:compress?'压缩上下文':'当前状态',status:'completed',result:compress?{summary:{text:'旅人与岚在旅店交谈。',covered:['m1']}}:{state:{scene:'港城旅店'},context:{estimatedTokens,contextTokens:32768}},createdAt:1790990000003});}
   else if(p==='/api/sessions/s1'&&method==='PATCH'){Object.assign(current,body);data=current;}
   else if(p==='/api/sessions/s1'&&method==='DELETE')sessions.splice(0,sessions.length);
-  else if(p==='/api/sessions/s1')data={session:current,messages:[...new Map(messages.map(m=>[m.ordinal,m] as const)).values()],activities,context:{estimatedTokens,contextTokens:32768,inputRatio:1.2,summaryTokens:coveredMessages?200:0,coveredMessages,includedMessages:messages.length}};
+  else if(p==='/api/sessions/s1')data={revision:1,session:current,messages:[...new Map(messages.map(m=>[m.ordinal,m] as const)).values()],activities,context:{estimatedTokens,contextTokens:32768,inputRatio:1.2,summaryTokens:coveredMessages?200:0,coveredMessages,includedMessages:messages.length}};
   else if(p.endsWith('/export')){await route.fulfill({contentType:'application/json',body:JSON.stringify(raw)});return;}
   await route.fulfill({json:data});
  });
@@ -170,7 +170,7 @@ test('candidate click sends exact text once and preserves the free draft after r
 });
 test('candidate tail keeps draft editable until the same generation finishes',async({page})=>{
  await fixture(page);
- await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!String(args[0]).endsWith('/generate'))return response;const wire=await response.text();const at=wire.indexOf('data: {"type":"done"');const before=wire.slice(0,at).replace('"type":"start"','"type":"start","previousMessageId":"m1"'),after=wire.slice(at);return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(before+'data: {"type":"candidates_pending","messageId":"pending-1"}\n\n'));Object.assign(window,{finishCandidateTest:()=>{controller.enqueue(new TextEncoder().encode(after));controller.close();}});}}),{headers:response.headers});};});
+ await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!String(args[0]).endsWith('/generate'))return response;const wire=await response.text();const at=wire.indexOf('data: {"type":"done"');const before=wire.slice(0,at).replace('"type":"start"','"type":"start","previousRevision":1'),after=wire.slice(at);return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(before+'data: {"type":"candidates_pending","messageId":"pending-1"}\n\n'));Object.assign(window,{finishCandidateTest:()=>{controller.enqueue(new TextEncoder().encode(after));controller.close();}});}}),{headers:response.headers});};});
  await startConversation(page);const input=page.getByLabel('发送消息',{exact:true});await input.fill('你好');await input.press('Enter');await expect(page.locator('.candidate-wait')).toBeVisible();await expect(input).toBeEnabled();await input.fill('等候时写下的下一句');await expect(page.locator('.candidate-button')).toHaveCount(0);await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();await shot(page,'chat-candidates-waiting.png');await page.evaluate(()=>{(window as typeof window & {finishCandidateTest:()=>void}).finishCandidateTest();});await expect(page.locator('.candidate-button')).toHaveCount(3);await expect(input).toHaveValue('等候时写下的下一句');
 });
 
@@ -189,9 +189,9 @@ test('sends during Director once, reconciles real IDs and avoids full reloads',a
   const {requestId,content}=route.request().postDataJSON();sent.push(content);
   const n=sent.length,messageId='reply'+n;
   const user={id:'user'+n,role:'user',content,status:'completed',ordinal:2*n-1,requestId,createdAt:Date.now()};
-  const events=[{type:'start',requestId,messageId,user,previousMessageId:n===1?'m1':'reply1'},
+  const events=[{type:'start',requestId,messageId,user,previousRevision:n},
    {type:'delta',text:'上半'},{type:'delta',text:'下半'},{type:'candidates_pending',messageId},
-   {type:'done',updatedAt:Date.now(),message:{...user,id:messageId,role:'assistant',content:'上半下半',ordinal:2*n,finishReason:'stop'}}];
+   {type:'done',revision:n+1,updatedAt:Date.now(),message:{...user,id:messageId,role:'assistant',content:'上半下半',ordinal:2*n,finishReason:'stop'}}];
   await route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
  });
  await page.evaluate(()=>{
@@ -209,6 +209,22 @@ test('sends during Director once, reconciles real IDs and avoids full reloads',a
  await expect(page.getByText('上半下半')).toBeVisible();await input.fill('第二句');await input.press('Enter');
  await expect(page.getByText('上半下半')).toHaveCount(2);await expect(page.getByRole('button',{name:'会话设置'})).toBeEnabled();
  expect(sent).toEqual(['第一句','第二句']);expect(skips).toBe(1);expect(reloads).toBe(0);
+});
+
+test('reloads history when another tab edited the last message without changing its ID',async({page})=>{
+ await fixture(page);await startConversation(page);
+ const input=page.getByLabel('发送消息',{exact:true});await expect(input).toBeEnabled();
+ const edited={...greeting,content:'另一个标签页改过的开场白'};
+ const user={...greeting,id:'user',role:'user',ordinal:1,content:'继续'};
+ const reply={...greeting,id:'reply',ordinal:2,content:'新的正文',finishReason:'stop'};
+ await page.route('**/api/sessions/s1',route=>route.fulfill({json:{revision:4,session,messages:[edited,user,reply],activities:[]}}));
+ await page.route('**/api/sessions/s1/generate',route=>{
+  const {requestId}=route.request().postDataJSON();
+  const events=[{type:'start',messageId:reply.id,requestId,user,previousRevision:2},{type:'done',revision:4,updatedAt:Date.now(),message:reply}];
+  return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
+ });
+ await input.fill(user.content);await input.press('Enter');
+ await expect(page.getByText(edited.content)).toBeVisible();await expect(page.getByText(reply.content)).toBeVisible();
 });
 
 test('character creation generates from input then edits and saves with recoverable failures',async({page})=>{

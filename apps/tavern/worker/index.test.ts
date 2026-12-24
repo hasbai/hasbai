@@ -37,8 +37,8 @@ it('keeps new greetings and subsequent conversation exclusively in the session D
  const events=wire.split('\n').filter(line=>line.startsWith('data: ')).map(line=>JSON.parse(line.slice(6)));
  const stored=sessionDb.prepare('SELECT id FROM messages ORDER BY ordinal').all();
  expect(stored).toHaveLength(3);
- expect(events[0]).toMatchObject({type:'start',previousMessageId:stored[0].id,user:{id:stored[1].id,content:'继续'}});
- expect(events.at(-1)).toMatchObject({type:'done',updatedAt:expect.any(Number),message:{id:stored[2].id}});
+ expect(events[0]).toMatchObject({type:'start',previousRevision:1,user:{id:stored[1].id,content:'继续'}});
+ expect(events.at(-1)).toMatchObject({type:'done',revision:(await(await call('/api/sessions/'+s.id)).json() as {revision:number}).revision,updatedAt:expect.any(Number),message:{id:stored[2].id}});
  expect(db.prepare('SELECT count(*) n FROM messages').get()?.n).toBe(0);
 });
 it('skips only the matching Director and commits the completed body before the next turn',async()=>{

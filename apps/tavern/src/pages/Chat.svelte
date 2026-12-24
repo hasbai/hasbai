@@ -44,7 +44,7 @@
  async function copyMessage(m:Message){try{await navigator.clipboard.writeText(m.content);copied=m.id;if(copyTimer)clearTimeout(copyTimer);copyTimer=setTimeout(()=>{if(alive&&copied===m.id)copied='';},2000);}catch{error='复制失败，请重试';}}
  let backgroundFailed=$state('');
  let backgroundRefresh=$state(false);
- let sessions=$state<Session[]>([]),active=$state<Session>(),messages=$state<Message[]>([]),loading=$state(true),error=$state(''),busy=$state(false),generating=$state(false),mobileList=$state(true),config=$state(false),configDraft=$state<Session>(),books=$state<Worldbook[]>([]),edit=$state(false),editMessage=$state<Message>(),editText=$state(''),deleteOpen=$state(false);let abort:AbortController|undefined;let log=$state<HTMLDivElement>();let alive=true;let selectionVersion=0;let generationId='';let composing=false;let poll:ReturnType<typeof setTimeout>|undefined;
+ let sessions=$state<Session[]>([]),active=$state<Session>(),messages=$state<Message[]>([]),loading=$state(true),error=$state(''),busy=$state(false),generating=$state(false),mobileList=$state(true),config=$state(false),configDraft=$state<Session>(),books=$state<Worldbook[]>([]),edit=$state(false),editMessage=$state<Message>(),editText=$state(''),deleteOpen=$state(false);let abort:AbortController|undefined;let log=$state<HTMLDivElement>();let alive=true;let revision:number|undefined;let selectionVersion=0;let generationId='';let composing=false;let poll:ReturnType<typeof setTimeout>|undefined;
  const portraitUrl=$derived(active?.portraitImageId?characterImageUrl(active.portraitImageId,'portrait'):'');
  onMount(()=>{void load();});onDestroy(()=>{alive=false;selectionVersion++;abort?.abort();if(poll)clearTimeout(poll);if(copyTimer)clearTimeout(copyTimer);});
  async function load(){loading=true;error='';try{sessions=(await api.request<{sessions:Session[]}>('sessions')).sessions;if(initialId)await select(initialId);}catch(e){error=(e as Error).message;}finally{loading=false;}}
@@ -71,7 +71,7 @@
    if(!alive||version!==selectionVersion)return;
    const readingTop=log?.scrollTop??0;
    active={...d.session,settings:{...DEFAULT_SETTINGS,...d.session.settings}};
-   messages=d.messages;activities=d.activities??[];context=d.context;generationId=d.session.generationId??'';
+   revision=d.revision;messages=d.messages;activities=d.activities??[];context=d.context;generationId=d.session.generationId??'';
    if(poll)clearTimeout(poll);
    if(generationId&&!generating)pollGeneration(id,version);
    mobileList=false;await tick();
@@ -126,8 +126,8 @@
    if(!alive||active?.id!==sessionId)return;
    if(e.type==='start'){
     pending=e.messageId;generationId=pending;active.generationId=pending;
-    canSkip=e.previousMessageId!==undefined;
-    aligned=canSkip&&e.previousMessageId===(last?.id??null)&&(regenerate||!!e.user);
+    canSkip=e.previousRevision!==undefined;
+    aligned=canSkip&&e.previousRevision===revision&&(regenerate||!!e.user);
     if(!regenerate){
      const index=messages.length-1;
      messages[index]=e.user??{...messages[index],status:'completed'};
@@ -153,8 +153,8 @@
     messages[messages.length-1]=e.message;
     if(e.message.finishReason)error='';
     completed=e.message.status==='completed'&&e.message.finishReason==='stop';
-    if(completed&&aligned&&e.updatedAt!==undefined){
-     active.updatedAt=e.updatedAt;
+    if(completed&&aligned&&e.updatedAt!==undefined&&e.revision!==undefined){
+     revision=e.revision;active.updatedAt=e.updatedAt;
      sessions=[{...active,generationId:null},...sessions.filter(s=>s.id!==sessionId)];
     }else aligned=false;
    }

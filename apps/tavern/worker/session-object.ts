@@ -159,7 +159,7 @@ export class TavernSession extends DurableObject<Env> {
   this.available(store);
   const base=session(store.get(),true),messages=store.messages();
   if(defaults)base.settings={...base.settings,characterBackground:defaults.characterBackground,backgroundOpacity:defaults.backgroundOpacity};
-  return {session:{...base,...media,state:store.state(storyMessages(messages))},messages:currentMessages(messages),activities:store.activities(),context:contextUsage(context)};
+  return {revision:store.syncState().revision,session:{...base,...media,state:store.state(storyMessages(messages))},messages:currentMessages(messages),activities:store.activities(),context:contextUsage(context)};
  }
  private async stopRequest(owner:string,id:string,requestId:string){
   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId))throw new HttpError(400,'请求 ID 无效');
@@ -282,7 +282,7 @@ export class TavernSession extends DurableObject<Env> {
 
 export type SessionResults={
  progress:{message:ReturnType<SessionStore['progress']>;generating:boolean};
- read:{session:ReturnType<typeof session>;messages:ReturnType<typeof message>[];activities:AgentActivity[];context:ContextUsage};
+ read:{revision:number;session:ReturnType<typeof session>;messages:ReturnType<typeof message>[];activities:AgentActivity[];context:ContextUsage};
  generation:{generationId:string|null};skipCandidates:{ok:boolean};stop:{ok:boolean};update:ReturnType<typeof session>;changeMessage:{ok:boolean};command:{ok:boolean};remove:{ok:boolean};
  export:{row:SessionRow;messages:ReturnType<typeof message>[];snapshots:ReturnType<SessionStore['snapshots']>};
 };

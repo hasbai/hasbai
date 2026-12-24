@@ -36,6 +36,7 @@ export async function generate(request:Request,env:Env,ctx:Pick<ExecutionContext
  if(data.continue===true)throw new HttpError(400,'续写已移除');
  const regenerate=data.regenerate===true;const text=typeof data.content==='string'?data.content.trim():'';
  if(!regenerate && (!text || text.length>24000))throw new HttpError(400,'消息需为 1–24000 字符');
+ const previousRevision=store.syncState().revision;
  const assistantId=crypto.randomUUID();
  if(!store.claim(assistantId,now))throw new HttpError(409,'当前会话正在生成');
  const abort=new AbortController();let checking=false;let leaseLost=false;let ready=false;let finishing=false;let abortReason:FinishReason='stopped';const skip=new AbortController();
@@ -46,7 +47,7 @@ export async function generate(request:Request,env:Env,ctx:Pick<ExecutionContext
  let report:(kind:AgentActivity['kind'],key:string,status:AgentActivity['status'],title:string,result?:unknown,input?:unknown)=>Promise<void>;
  let compression=0;let compressionKey='';
  const observeCompression=async(status:'running'|'completed'|'error',result:unknown)=>{if(status==='running')compressionKey='compression-'+(++compression);await report('compression',compressionKey,status,'压缩上下文',result);};
- let acceptedUser:Message|undefined,previousMessageId:string|null=null;
+ let acceptedUser:Message|undefined;
  let row=initial;let prompt:ReturnType<typeof buildPrompt>;let conversation:ConversationContext;let agent:AgentTurn;
  const toolTranscript:PromptMessage[]=[];
  let projectionContext:unknown;let storyProjection:ModelProjection|undefined;let lore:LoreIndex;let committedBase:Message[];
@@ -61,7 +62,6 @@ export async function generate(request:Request,env:Env,ctx:Pick<ExecutionContext
   const userMessage:Message={id:crypto.randomUUID(),role:'user',content:text,status:'completed',ordinal,requestId,createdAt:messageTime};
   const assistantOrdinal=regenerate?ordinal:ordinal+1;
   acceptedUser=regenerate?undefined:userMessage;
-  previousMessageId=history.at(-1)?.id??null;
   const books=await ownedBooks(env,owner,JSON.parse(row.book_ids_json));
   const embedded=parseCard(JSON.parse(row.character_json)).data.character_book;
   lore=new LoreIndex(store.storage.sql,[...(embedded?[{id:'character',book:parseBook(embedded)}]:[]),...books.filter(b=>b.enabled).map(b=>({id:b.id,book:parseBook(JSON.parse(b.book_json),b.name)}))],(texts,signal)=>embeddings(env,texts,username,requestId,signal),abort.signal,base);
@@ -117,7 +117,7 @@ export async function generate(request:Request,env:Env,ctx:Pick<ExecutionContext
  const work=(async()=>{
   let status:Message['status']='completed';let failure='';
   try{
-   await send({type:'start',messageId:assistantId,requestId,user:acceptedUser,previousMessageId});
+   await send({type:'start',messageId:assistantId,requestId,user:acceptedUser,previousRevision});
    const opts=settings(JSON.parse(row.settings_json));
    prompt=await conversation.fit();await publishContext();
    const saveSummary=async()=>{await owns();if(conversation.summary?.covered.includes(assistantId))return;checkpoint=conversation.summary?JSON.stringify(conversation.summary):null;const saved=store.saveSummary(assistantId,checkpoint);if(!saved){abort.abort();throw new Error('生成已停止');}if(conversation.contextTokens!==null)await recordFeedback(env,capability,{contextLimit:conversation.contextTokens});};
@@ -260,13 +260,13 @@ export async function generate(request:Request,env:Env,ctx:Pick<ExecutionContext
    if(director?.requests){gatewayLogId=director.gatewayLogId;model=director.model;}else if(synopsisRequests){gatewayLogId=synopsisGatewayLogId;model=synopsisModel;}
    finishing=true;clearInterval(stopWatcher);
    try{
-    let saved:ReturnType<SessionStore['finish']>,updatedAt:number;try{
+    let saved:ReturnType<SessionStore['finish']>,updatedAt:number,revision:number;try{
      store.settleActivities(assistantId,status==='aborted'?'stopped':'error',failure||'运行中断');
      if(!parserFinished)output+=parser.finish().body;
-     if(store.owns(assistantId))store.saveDraft(assistantId,output);saved=store.finish(assistantId,output,status,finishReason,candidates,agent.state,storyProjection);updatedAt=store.get().updated_at;}finally{await onSettled(assistantId);}
+     if(store.owns(assistantId))store.saveDraft(assistantId,output);saved=store.finish(assistantId,output,status,finishReason,candidates,agent.state,storyProjection);updatedAt=store.get().updated_at;revision=store.syncState().revision;}finally{await onSettled(assistantId);}
     console.info({event:'generation_outcome',messageId:assistantId,requestId,gatewayLogId,finishReason:saved?.finish_reason,status:saved?.status,...(lastUpstreamReason!==undefined?{upstreamReason:lastUpstreamReason}:{}),...(failureDetail?{failureDetail}:{}),model,modelRequests,metricsScope:director?.requests?'last-candidate-request':synopsisRequests?'last-synopsis-request':'last-body-request',...phaseMetrics,firstBodyMs:firstBodyAt===null?null:firstBodyAt-started,modelFirstBodyMs:firstBodyAt===null||firstModelStarted===null?null:firstBodyAt-firstModelStarted,promptBudget:prompt.budget,estimatedInputTokens:prompt.estimatedTokens,chars:output.length,bodyModel,bodyGatewayLogId,bodyRequests,candidateRequests:director?.requests??0,synopsisRequests,synopsisSource,synopsisCovered,synopsisMetricsScope:'last-synopsis-request',synopsisMetrics,synopsisGatewayLogId,synopsisElapsedMs,directorFirstMs:candidateFirstAt===null||directorStartedAt===null?null:candidateFirstAt-directorStartedAt,bodyMetricsScope:'last-body-request',bodyMetrics,bodyCompleteMs:bodyFinishedAt===null?null:bodyFinishedAt-started,candidateFirstMs:candidateFirstAt===null||candidateStartedAt===null?null:candidateFirstAt-candidateStartedAt,candidateElapsedMs:candidateFinishedAt===null||candidateStartedAt===null?null:candidateFinishedAt-candidateStartedAt,directorContextRebuilds:director?.rebuilds??0,directorEstimatedInputTokens:director?.prompt().estimatedTokens??null,directorIncludedMessages:director?.prompt().includedMessages??null,directorStoryCondensed:director?.prompt().condensed??false,candidateOutcome,candidateCount:saved?.candidates_json?JSON.parse(saved.candidates_json).length:0,elapsedMs:Date.now()-started});
     // Terminal frames are bounded and must not retain the generation while a reader is paused.
-    if(!disconnected&&!leaseLost){if(failure)transport.enqueue(frame({type:'error',message:failure}));transport.enqueue(frame({type:'done',message:message(saved!),updatedAt}));}
+    if(!disconnected&&!leaseLost){if(failure)transport.enqueue(frame({type:'error',message:failure}));transport.enqueue(frame({type:'done',message:message(saved!),updatedAt,revision}));}
    }finally{ending=true;clearInterval(stopWatcher);request.signal.removeEventListener('abort',onDisconnect);try{transport.terminate();}catch{/* The reader may already have cancelled. */}}
 
   }
