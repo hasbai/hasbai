@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
 import {DatabaseSync} from 'node:sqlite';
 import {SessionStore,SESSION_SCHEMA} from './session-store';
 import {emptyState} from './agent';
@@ -11,6 +11,23 @@ function fixture(){
  expect(store.claim('draft',Date.now())).toBe(true);store.start('draft',undefined,{id:'draft',role:'assistant',content:'',status:'pending',ordinal:1,requestId:'request',createdAt:2},before);
  return {db,store,before,fail:()=>fail=true,repair:()=>fail=false};
 }
+it('reads a long activity timeline in two queries and updates only the current turn',()=>{
+ const {db,store}=fixture();
+ try{
+  const step={call:{id:'search',function:{name:'search_memory',arguments:'{}'}},result:'[]'};
+  const insert=db.prepare("INSERT INTO messages(id,session_id,role,content,status,ordinal,created_at) VALUES(?,'s','assistant','内容','completed',?,1)");
+  const snapshot=db.prepare("INSERT INTO turn_snapshots VALUES(?,'{}','{}',?)");
+  for(let i=0;i<500;i++){
+   const id='old'+i;insert.run(id,i+2);snapshot.run(id,JSON.stringify([step]));
+  }
+  const current={id:'draft:director',messageId:'draft',kind:'director' as const,ordinal:1,title:'候选',status:'running' as const,createdAt:1};
+  store.activity(current);store.activity({...current,id:'old0:search',messageId:'old0',kind:'tool',status:'completed'});
+  const exec=vi.spyOn(store.storage.sql,'exec');
+  expect(store.activities()).toHaveLength(501);expect(exec).toHaveBeenCalledTimes(2);
+  exec.mockClear();expect(store.findActivity(current.id)).toEqual(current);expect(exec).toHaveBeenCalledTimes(1);
+  store.settleActivities('draft','stopped','已停止');expect(store.findActivity(current.id)?.status).toBe('stopped');
+ }finally{db.close();}
+});
 it.each(['generating','reviewing'])('recovers private %s draft after restart without exposing it while pending or committing state',()=>{
  const f=fixture();try{f.store.saveDraft('draft','未审稿');expect(f.store.messages().at(-1)?.content).toBe('');expect(f.store.findRequest('request')?.content).toBe('');
  const restarted=new SessionStore(f.store.storage,'s');restarted.recover();expect(restarted.messages().at(-1)).toMatchObject({content:'未审稿',status:'aborted',finishReason:'interrupted',candidates:[]});expect(restarted.snapshot('draft')?.after_json).toBeNull();expect(restarted.state()).toEqual(emptyState());expect(f.db.prepare('SELECT * FROM generation_drafts').all()).toEqual([]);

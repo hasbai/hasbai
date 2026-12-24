@@ -100,7 +100,8 @@ it('deallocates all private tables and alarm, and never recreates a deleted obje
  expect((await invoke('read')).status).toBe(404);await expect(target().cancel('owner','s','old-uuid')).rejects.toMatchObject({status:404});await target().alarm();
  objects.delete(name);expect((await invoke('read')).status).toBe(404);expect((await invoke('remove')).ok).toBe(true);await target().alarm();
  expect(sqlite.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table'").get()?.n).toBe(0);expect(alarms.has(name)).toBe(false);
- expect(db.prepare("SELECT deleted_at,book_ids_json FROM sessions WHERE id='s'").get()).toMatchObject({book_ids_json:'[]'});expect(db.prepare("SELECT deleted_at FROM sessions WHERE id='s'").get()?.deleted_at).toBeTruthy();expect(db.prepare("SELECT id FROM messages WHERE session_id='s'").get()?.id).toBe('m-s');
+ expect(db.prepare("SELECT deleted_at,book_ids_json FROM sessions WHERE id='s'").get()).toMatchObject({book_ids_json:'[]'});expect(db.prepare("SELECT deleted_at FROM sessions WHERE id='s'").get()?.deleted_at).toBeTruthy();expect(db.prepare("SELECT id FROM messages WHERE session_id='s'").get()).toBeUndefined();
+ expect(db.prepare("SELECT character_json,settings_json,summary_json,agent_seed_json FROM sessions WHERE id='s'").get()).toEqual({character_json:'{}',settings_json:'{}',summary_json:null,agent_seed_json:null});
  expect((await invoke('read',{},'owner','other')).value.messages[0].id).toBe('m-other');
 });
 it('keeps cleanup intent and alarm when D1 fails, and resumes deletion after restart',async()=>{

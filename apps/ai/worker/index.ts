@@ -10,12 +10,12 @@ export class InferenceService extends WorkerEntrypoint<Env> {
   async fetch(request: Request) {
     try {
       const path = new URL(request.url).pathname;
-      if (path === '/internal/models' && request.method === 'GET') return await modelList(this.env);
+      if (path === '/internal/models' && request.method === 'GET') return await modelList(this.env, request.headers.get('X-Context-Model'));
       if (request.method !== 'POST' || !path.startsWith('/internal/')) throw new HttpError(404, '接口不存在');
       const who = JSON.parse(request.headers.get('X-AI-Attribution') || 'null');
       if (!who || !['tavern', 'blog', 'images'].includes(who.app) || typeof who.username !== 'string' || !who.username.trim()) throw new HttpError(400, '缺少调用归属');
       const task = path.slice('/internal/'.length); validateTask(task, who.app);
-      return await inference(this.env, task, await body(request), {...who, requestId: who.requestId || crypto.randomUUID()}, request.signal);
+      return await inference(this.env, task, await body(request), {app: who.app, requestId: who.requestId || crypto.randomUUID()}, request.signal);
     } catch (error) { return failure(error); }
   }
 }
@@ -51,7 +51,7 @@ export default {
         task = 'embedding'; input.text = typeof input.input === 'string' ? [input.input] : input.input;
       } else throw new HttpError(404, '接口不存在');
       validateTask(task, 'ai');
-      const who: Attribution = {app: 'ai', username: user.username, requestId: crypto.randomUUID()};
+      const who: Attribution = {app: 'ai', requestId: crypto.randomUUID()};
       const result = await inference(env, task, input, who, request.signal);
       if (task !== 'embedding' || !result.ok) return result;
       const value = await result.json() as {data: number[][]};

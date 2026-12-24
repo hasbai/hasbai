@@ -15,8 +15,8 @@ it('requires verified user JWT for all public AI and admin APIs',async()=>{
 });
 it('lets ordinary users infer, fixes routing and obtains identity only from verified claims',async()=>{
  const fetch=stubUpstream(()=>new Response('data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}}));
- expect((await call('/v1/chat/completions','POST',{model:'custom-main/qwen3',messages:[{role:'user',content:'hi'}],username:'spoofed',stream:true},'user',{'X-AI-Attribution':'{"username":"spoofed"}','cf-aig-authorization':'evil'})).status).toBe(200);
- const options=inferCalls(fetch)[0][1] as any;expect(JSON.parse(options.headers['cf-aig-metadata'])).toEqual({app:'ai',username:'verified-profile',task:'roleplay'});expect(options.headers['cf-aig-authorization']).toBe('Bearer run-fixture');
+ expect((await call('/v1/chat/completions','POST',{model:'custom-main/qwen3',messages:[{role:'user',content:'hi'}],username:'spoofed',metadata:{username:'spoofed',label:'keep'},stream:true},'user',{'X-AI-Attribution':'{"username":"spoofed"}','cf-aig-authorization':'evil'})).status).toBe(200);
+ const options=inferCalls(fetch)[0][1] as any;expect(JSON.parse(options.headers['cf-aig-metadata'])).toEqual({app:'ai',task:'roleplay'});expect(options.body).not.toContain('spoofed');expect(JSON.parse(options.body).metadata).toEqual({label:'keep'});expect(options.headers['cf-aig-authorization']).toBe('Bearer run-fixture');
  expect((await call('/api/admin/providers')).status).toBe(403);expect(inferCalls(fetch)).toHaveLength(1);
 });
 it('does not accept role claims as a substitute for the native admin permission',async()=>{
@@ -35,6 +35,13 @@ it('makes named service calls without user tokens while enforcing app/task mappi
  const fetch=stubUpstream();
  const req=(app:string)=>new Request('https://ai.hasbai.xyz/internal/roleplay',{method:'POST',headers:{'X-AI-Attribution':JSON.stringify({app,username:'verified-profile',requestId:'round'})},body:'{}'});
  expect((await service.fetch(req('tavern'))).status).toBe(200);expect((await service.fetch(req('blog'))).status).toBe(400);expect(inferCalls(fetch)).toHaveLength(1);
+});
+
+it('does not call the management or provider APIs for dynamic route capacity',async()=>{
+ const fetch=stubUpstream();
+ const service=new InferenceService({} as ExecutionContext,env);
+ const response=await service.fetch(new Request('https://ai.hasbai.xyz/internal/models',{headers:{'X-Context-Model':'dynamic/rp'}}));
+ expect(await response.json()).toEqual({data:[]});expect(fetch).not.toHaveBeenCalled();
 });
 
 it('shares one typed model catalog between authenticated public callers and service bindings', async () => {

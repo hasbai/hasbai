@@ -10,7 +10,6 @@ import { telegramWebhook } from './telegram-webhook';
 import { channelApi } from './channels';
 import { character, installCard, jsonFile, ownedBooks, session, settings, userSettings, worldbook, type BookRow, type CharacterRow } from './store';
 import { MAX_FILE_BYTES, object, parseBook, parseCard, string } from '../shared/cards';
-import { macros } from '../shared/prompt';
 import { generateCharacter } from './character-generation';
 import { characterForm, characterImages, generateCharacterImage } from './character-avatar';
 import { readPrompts, savePrompts } from './prompts';
@@ -98,17 +97,17 @@ export default {
     if(!book[2]&&method==='DELETE'){const removed=await env.DB.prepare("DELETE FROM worldbooks WHERE id=? AND owner=? AND NOT EXISTS(SELECT 1 FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM json_each(sessions.book_ids_json) WHERE value=?))").bind(row.id,owner,owner,row.id).run();if(!removed.meta.changes)throw new HttpError(409,'世界书仍有会话绑定');return json({ok:true});}
    }
    if(p==='/api/sessions'){
-    if(method==='GET'){const rows=await env.DB.prepare('SELECT * FROM sessions WHERE owner=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200').bind(owner).all<Parameters<typeof session>[0]>();return json({sessions:rows.results.map(r=>session(r.storage_backend==='do'?{...r,generation_id:null}:r))});}
+    if(method==='GET'){const rows=await env.DB.prepare('SELECT id,title,character_name,character_id,updated_at,settings_json,book_ids_json,generation_id,storage_backend FROM sessions WHERE owner=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200').bind(owner).all<Parameters<typeof session>[0]>();return json({sessions:rows.results.map(r=>session(r.storage_backend==='do'?{...r,generation_id:null}:r))});}
     if(method==='POST'){
      const data=await body(request),c=await env.DB.prepare('SELECT * FROM characters WHERE id=? AND owner=?').bind(string(data.characterId),owner).first<CharacterRow>();if(!c)throw new HttpError(404,'角色不存在');
      const opts=await userSettings(env,owner),card=parseCard(JSON.parse(c.card_json)),greetings=[card.data.first_mes,...card.data.alternate_greetings];
      const greeting=Number(data.greeting??0);if(!Number.isInteger(greeting)||greeting<0||greeting>=greetings.length)throw new HttpError(400,'开场白无效');
      const id=crypto.randomUUID(),now=Date.now();
-     await env.DB.batch([env.DB.prepare("INSERT INTO sessions(id,owner,title,character_json,character_name,settings_json,created_at,updated_at,storage_backend,generation_id,generation_until,character_id) VALUES(?,?,?,?,?,?,?,?,'do',?,?,?)").bind(id,owner,c.name,JSON.stringify(card.raw),c.name,JSON.stringify(opts),now,now,'do:'+id,Number.MAX_SAFE_INTEGER,c.id),...(greetings[greeting]?[env.DB.prepare("INSERT INTO messages(id,session_id,role,content,status,ordinal,created_at) VALUES(?,?,'assistant',?,'completed',0,?)").bind(crypto.randomUUID(),id,macros(greetings[greeting],card.data.nickname||c.name,opts.userName),now)]:[])]);
+     await env.DB.prepare("INSERT INTO sessions(id,owner,title,character_json,character_name,settings_json,created_at,updated_at,storage_backend,generation_id,generation_until,character_id) VALUES(?,?,?,?,?,?,?,?,'do',?,?,?)").bind(id,owner,c.name,JSON.stringify(card.raw),c.name,JSON.stringify({...opts,initialGreeting:greeting}),now,now,'do:'+id,Number.MAX_SAFE_INTEGER,c.id).run();
      return json((await callSession(env,owner,id,'read')).session,201);
     }
    }
-   const chat=p.match(/^\/api\/sessions\/([^/]+)(?:\/(generate|stop|command|messages|export))?$/);
+   const chat=p.match(/^\/api\/sessions\/([^/]+)(?:\/(generate|generation|stop|skip-candidates|command|messages|export))?$/);
    if(chat){
     const id=chat[1],stub=sessionStub(env,owner,id);
     if(method==='POST'&&chat[2]==='generate'){
@@ -117,6 +116,8 @@ export default {
      // losing this response only detaches the viewer, never cancels inference.
      return await stub.fetch(new Request('https://session/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Tavern-Owner':owner,'X-Tavern-Session':id,'X-Tavern-Username':encodeURIComponent(username)},body:JSON.stringify(data),signal:request.signal}));
     }
+    if(method==='GET'&&chat[2]==='generation')return json(await callSession(env,owner,id,'generation'));
+    if(method==='POST'&&chat[2]==='skip-candidates')return json(await callSession(env,owner,id,'skipCandidates',await body(request)));
     if(method==='POST'&&chat[2]==='stop')return json(await callSession(env,owner,id,'stop',await body(request)));
     if(method==='GET'&&chat[2]==='export'){
      const {row,messages,snapshots}=await callSession(env,owner,id,'export');const lines=[{user_name:JSON.parse(row.settings_json).userName,character_name:row.character_name,create_date:new Date(row.created_at).toISOString()},...messages.map(m=>({name:m.role==='user'?JSON.parse(row.settings_json).userName:row.character_name,is_user:m.role==='user',is_system:false,send_date:new Date(m.createdAt).toISOString(),mes:m.content,extra:{tavern_status:m.status,tavern_finish_reason:m.finishReason??null,ordinal:m.ordinal,...(snapshots.find(s=>s.message_id===m.id)?{tavern_agent:snapshots.find(s=>s.message_id===m.id)}:{})}}))];

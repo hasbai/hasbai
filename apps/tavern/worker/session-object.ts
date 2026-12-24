@@ -1,4 +1,5 @@
 import { Lifecycle, type LifecycleJobContext, type LifecycleJobOutcome } from 'agents/lifecycle';
+import { macros } from '../shared/prompt';
 import { directCommand } from '../shared/commands';
 import type { AgentActivity, ContextUsage } from '../shared/types';
 import { sessionContext, contextUsage } from './session-context';
@@ -22,7 +23,7 @@ export class TavernSession extends DurableObject<Env> {
  private mutating=false;
  private removed?:{owner:string;id:string};
  private recoveryId?:string;
- private active?:{requestId:string;id:string;abort:AbortController};
+ private active?:{requestId:string;id:string;abort:AbortController;skip?:AbortController};
  readonly pi:TavernPiRuntime;
  readonly lifecycle:Lifecycle<Env>;
  constructor(ctx:DurableObjectState,env:Env){
@@ -65,7 +66,17 @@ export class TavernSession extends DurableObject<Env> {
     this.ctx.storage.sql.exec('UPDATE sessions SET character_id=? WHERE id=? AND character_id IS NULL',directory.character_id,id);
    }
    const store=new SessionStore(this.ctx.storage,id);
-   if(!store.exists()){
+   const needsImport=!store.exists();
+   if(needsImport && directory.storage_backend==='do' && directory.generation_id==='do:'+id && 'initialGreeting' in JSON.parse(directory.settings_json)){
+    // The directory holds the selected index until the first sync. A failed import can retry.
+    const {initialGreeting,...opts}=JSON.parse(directory.settings_json);
+    const card=parseCard(JSON.parse(directory.character_json)).data;
+    const greeting=[card.first_mes,...card.alternate_greetings][initialGreeting];
+    store.import({...directory,settings_json:JSON.stringify(opts)},greeting?[{
+     id:crypto.randomUUID(),role:'assistant',content:macros(greeting,card.nickname||directory.character_name,opts.userName),
+     status:'completed',ordinal:0,request_id:null,created_at:directory.created_at,finish_reason:null,
+    }]:[]);
+   }else if(needsImport){
     // Frozen before reading messages: every old mutation checks this existing generation fence.
     const fence='do:'+id,now=Date.now();
     const frozen=await this.env.DB.prepare("UPDATE sessions SET storage_backend='do',generation_id=?,generation_until=? WHERE owner=? AND id=? AND deleted_at IS NULL AND (storage_backend='do' OR generation_id IS NULL OR generation_until<=?)").bind(fence,Number.MAX_SAFE_INTEGER,owner,id,now).run();
@@ -93,7 +104,10 @@ export class TavernSession extends DurableObject<Env> {
  /** Keep the retry alarm until the final atomic deletion also removes it. */
  private async purge(store:SessionStore){
   const row=store.directory();
-  const result=await this.env.DB.prepare("UPDATE sessions SET deleted_at=COALESCE(deleted_at,?),book_ids_json='[]' WHERE id=? AND owner=? AND storage_backend='do'").bind(Date.now(),row.id,row.owner).run();
+  const [result]=await this.env.DB.batch([
+   this.env.DB.prepare("UPDATE sessions SET deleted_at=COALESCE(deleted_at,?),book_ids_json='[]',character_json='{}',settings_json='{}',summary_json=NULL,agent_seed_json=NULL WHERE id=? AND owner=? AND storage_backend='do'").bind(Date.now(),row.id,row.owner),
+   this.env.DB.prepare("DELETE FROM messages WHERE session_id=? AND EXISTS(SELECT 1 FROM sessions WHERE id=? AND owner=? AND storage_backend='do' AND deleted_at IS NOT NULL)").bind(row.id,row.id,row.owner),
+  ]);
   if(!result.meta.changes)throw new Error('会话删除同步失败');
   if(this.lifecycle.isStarted())await this.lifecycle.dispose();
   await this.ctx.storage.deleteAll();
@@ -135,7 +149,18 @@ export class TavernSession extends DurableObject<Env> {
   }
   return {avatarImageId:media?.avatar_image_id??undefined,portraitImageId:media?.portrait_image_id??undefined};
  }
- private async read(owner:string,id:string){const store=await this.load(owner,id);const context=await sessionContext(this.env,this.ctx,owner,store,async()=>{throw Error('只读请求不能调用模型');});this.available(store);const row=store.get();const media=await this.resolveCharacterMedia(owner,row);this.available(store);const base=session(row,true);const rawSettings=JSON.parse(row.settings_json) as Record<string,unknown>;if(!('characterBackground' in rawSettings)){const globalSettings=await userSettings(this.env,owner);this.available(store);base.settings={...base.settings,characterBackground:globalSettings.characterBackground,backgroundOpacity:globalSettings.backgroundOpacity};}return {session:{...base,...media,state:store.state()},messages:currentMessages(store.messages()),activities:store.activities(),context:contextUsage(context)};}
+ private async read(owner:string,id:string){
+  const store=await this.load(owner,id),row=store.get();
+  const [context,media,defaults]=await Promise.all([
+   sessionContext(this.env,this.ctx,owner,store,async()=>{throw Error('只读请求不能调用模型');}),
+   this.resolveCharacterMedia(owner,row),
+   'characterBackground' in JSON.parse(row.settings_json)?undefined:userSettings(this.env,owner),
+  ]);
+  this.available(store);
+  const base=session(store.get(),true),messages=store.messages();
+  if(defaults)base.settings={...base.settings,characterBackground:defaults.characterBackground,backgroundOpacity:defaults.backgroundOpacity};
+  return {session:{...base,...media,state:store.state(storyMessages(messages))},messages:currentMessages(messages),activities:store.activities(),context:contextUsage(context)};
+ }
  private async stopRequest(owner:string,id:string,requestId:string){
   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId))throw new HttpError(400,'请求 ID 无效');
   const store=await this.load(owner,id);store.cancelRequest(requestId);
@@ -186,9 +211,9 @@ export class TavernSession extends DurableObject<Env> {
   const store=await this.load(owner,id),command=directCommand(string(data.content));
   if(!command)throw new HttpError(400,'命令无效');
   const requestId=string(data.requestId);if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId))throw new HttpError(400,'请求 ID 无效');
-  if(store.activities().some(a=>a.id===requestId))return {ok:true};
+  if(store.findActivity(requestId))return {ok:true};
   const context=await sessionContext(this.env,this.ctx,owner,store,messages=>summarizeWithModel(this.env,string(data.username),requestId,settings(JSON.parse(store.get().settings_json)),messages,abort.signal));
-  this.available(store);if(store.activities().some(a=>a.id===requestId))return {ok:true};if(store.cancelled(requestId))throw new HttpError(409,'命令已停止');
+  this.available(store);if(store.findActivity(requestId))return {ok:true};if(store.cancelled(requestId))throw new HttpError(409,'命令已停止');
   const abort=new AbortController(),value:AgentActivity={id:requestId,messageId:null,ordinal:Math.max(-1,...store.messages().map(m=>m.ordinal)),kind:command==='compress'?'compression':'status',title:command==='compress'?'压缩上下文':'当前状态',status:'running',createdAt:Date.now()};
   if(command==='status'){store.activity({...value,status:'completed',result:{state:store.state(),context:contextUsage(context),generationId:store.get().generation_id}});return {ok:true};}
   if(this.active||!store.claim(requestId,Date.now()))throw new HttpError(409,'请先停止生成');
@@ -226,7 +251,13 @@ export class TavernSession extends DurableObject<Env> {
    try{
     switch(method){
      case 'read':value=await this.read(owner,id);break;
-     case 'progress':{const store=await this.load(owner,id);value={message:store.progress(string(data.requestId)),generating:!!store.get().generation_id};break;}
+     case 'progress':{const store=await this.load(owner,id);value={message:store.progress(string(data.requestId)),generating:!!store.generationId()};break;}
+     case 'generation':value={generationId:(await this.load(owner,id)).generationId()};break;
+     case 'skipCandidates':{
+      const active=this.active;
+      if(active?.skip&&active.id===data.generationId&&this.store?.findActivity(active.id+':director')?.status==='running')active.skip.abort();
+      value={ok:true};break;
+     }
      case 'stop':value=data.requestId!==undefined?await this.stopRequest(owner,id,string(data.requestId)):await this.stop(owner,id,string(data.generationId));break;
      case 'update':value=await this.update(owner,id,data);break;
      case 'changeMessage':value=await this.changeMessage(owner,id,data);break;
@@ -244,7 +275,7 @@ export class TavernSession extends DurableObject<Env> {
    const owner=request.headers.get('X-Tavern-Owner')??'',id=request.headers.get('X-Tavern-Session')??'',username=decodeURIComponent(request.headers.get('X-Tavern-Username')??'');
    const store=await this.load(owner,id),data=await body(request);this.available(store);if(this.mutating)throw new HttpError(409,'会话状态已改变，请重试');
    if(directCommand(string(data.content)))return json(await this.command(owner,id,{...data,username}));
-   return await generate(request,this.env,this.ctx,owner,id,data,username,store,(id)=>this.settled(id),(assistantId,abort)=>{this.active={requestId:String(data.requestId),id:assistantId,abort};},()=>{this.available(store);if(this.mutating)throw new HttpError(409,'会话状态已改变，请重试');},this.pi);
+   return await generate(request,this.env,this.ctx,owner,id,data,username,store,(id)=>this.settled(id),(assistantId,abort,skip)=>{this.active={requestId:String(data.requestId),id:assistantId,abort,skip};},()=>{this.available(store);if(this.mutating)throw new HttpError(409,'会话状态已改变，请重试');},this.pi);
   }catch(e){if(e instanceof HttpError)return json({message:e.message},e.status);throw e;}
  }
 }
@@ -252,7 +283,7 @@ export class TavernSession extends DurableObject<Env> {
 export type SessionResults={
  progress:{message:ReturnType<SessionStore['progress']>;generating:boolean};
  read:{session:ReturnType<typeof session>;messages:ReturnType<typeof message>[];activities:AgentActivity[];context:ContextUsage};
- stop:{ok:boolean};update:ReturnType<typeof session>;changeMessage:{ok:boolean};command:{ok:boolean};remove:{ok:boolean};
+ generation:{generationId:string|null};skipCandidates:{ok:boolean};stop:{ok:boolean};update:ReturnType<typeof session>;changeMessage:{ok:boolean};command:{ok:boolean};remove:{ok:boolean};
  export:{row:SessionRow;messages:ReturnType<typeof message>[];snapshots:ReturnType<SessionStore['snapshots']>};
 };
 export type SessionMethod=keyof SessionResults;

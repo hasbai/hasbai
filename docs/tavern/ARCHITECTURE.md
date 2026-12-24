@@ -39,23 +39,31 @@ flowchart LR
 
 ## 角色卡与世界书
 
-- **表单与图片**：创建、编辑与生成共享表单。开场选择使用紧凑预览与随机或指定选项。头像与立绘上传支持 PNG、JPEG、WebP（≤ 5 MB）。生成经 `IMAGE_SERVICE` 存图床（头像 `gpt-image-2.5-flare`，立绘 `gpt-image-2.5-sunburst`）。取消或删卡不删除图床资产。图片经 `media.hasbai.xyz/cdn-cgi/image/` 输出 WebP（头像 160×160、立绘 ≤ 1024×1536）。边缘缓存 1 年，浏览器缓存 1 天，替换图片使用新 ID。
+- **表单与图片**：创建、编辑与生成共享表单。开场选择使用紧凑预览与随机或指定选项。头像与立绘上传支持 PNG、JPEG、WebP（≤ 5 MB）。生成经 `IMAGE_SERVICE` 存图床（头像 `gpt-image-2.5-flare`，立绘 `gpt-image-2.5-sunburst`）。取消或删卡不删除图床资产。
+- **图片缓存**：图片经 `media.hasbai.xyz/cdn-cgi/image/` 输出 WebP（头像 160×160、立绘 ≤ 1024×1536）。边缘缓存 1 年，浏览器缓存 1 天，替换图片使用新 ID。
 - **角色卡生成**：`POST /api/characters/generate` 用平台默认模型与 strict CCv2 JSON Schema（`task=character-generation`）生成草稿。只在可靠 `stop` 且 `parseCard` 通过后回填，不补模板、不重试，并保留用户填写姓名与作者元信息。
 - **宏与世界书**：`system_prompt` 的 `{{original}}` 合并用户系统提示（`post_history_instructions` 置空）。系统支持 `{{char}}`、`{{user}}`、`<char>`、`<user>`（V3 nickname 优先）。`creator_notes`、标签与来源不进入 Prompt。世界书支持 V2/V3 book 与 ST entries 导入（支持禁用、constant、主与副关键词、`scan_depth`、`case_sensitive`、`priority`、`insertion_order`、`before_char`/`after_char`、有限递归）。TheatreLM 散文书导入时转为常驻条目。上下文估算与压缩见 [上下文与摘要](AGENT.md#上下文与摘要)。
 
 ## 生成、重试与编辑
 
-`POST /api/sessions/:id/generate` 使用 UUID `requestId` 与每会话 DO。外层原生透传 SSE，断连后 DO 后台继续生成并保存。编辑与删除截断原会话后续消息，并使受影响摘要失效（`continue:true` 返回 400）。流式展示、检查与恢复见 [正文流式契约](AGENT.md#正文流式展示与检查)。独立 Director 见 [MODELS](MODELS.md#续聊候选内容与-ui)。
+`POST /api/sessions/:id/generate` 使用 UUID `requestId` 与每会话 DO。外层原生透传 SSE，断连后 DO 后台继续生成并保存。
+
+浏览器先显示待确认的输入，再用 `start` 中的用户消息替换。流式正文只更新末条回复。成功后按 `done` 更新会话排序。断流、旧协议或末条消息 ID 不一致时重新读取会话。恢复期间只轮询生成 ID，变化后再取详情。
+
+编辑与删除截断原会话后续消息，并使受影响摘要失效（`continue:true` 返回 400）。流式展示、检查与恢复见 [正文流式契约](AGENT.md#正文流式展示与检查)。独立 Director 见 [MODELS](MODELS.md#续聊候选内容与-ui)。
 
 ## 应用提示词
 
-Cloudflare KV `PROMPTS` 使用 `dialogue-v3`（缺失时兼容读取 `dialogue-v2` 转换，但不写回）。正文写作与事实边界已合入 `systemTemplate`，`tools` 存工具指导。候选、压缩与创作分别独立可编辑，运行不追加隐藏规则。`GET /api/prompts` 登录可读，`PUT /api/prompts` 必须校验 `tavern.all:all`。每回合读取一次配置并在正文、工具、摘要与 Director 间共用快照（指纹变化使旧投影失效）。普通用户修改个人系统提示前，先读最新设置再更新。关于页必须同步维护（见 [同步维护](README.md#同步维护)）。
+Cloudflare KV `PROMPTS` 使用 `dialogue-v3`（缺失时兼容读取 `dialogue-v2` 转换，但不写回）。正文写作与事实边界已合入 `systemTemplate`，`tools` 存工具指导。候选、压缩与创作分别独立可编辑，运行不追加隐藏规则。
+
+`GET /api/prompts` 登录可读，`PUT /api/prompts` 必须校验 `tavern.all:all`。每回合读取一次配置并在正文、工具、摘要与 Director 间共用快照（指纹变化使旧投影失效）。普通用户修改个人系统提示前，先读最新设置再更新。关于页必须同步维护（见 [同步维护](README.md#同步维护)）。
 
 ## 对话与发现 UI
 
 - 界面遵守 [共享交互反馈](../DESIGN.md#组件与交互)。酒馆禁用焦点边框与光圈，保留悬浮、按下、选中与键盘可达。按钮触控 ≥ 44px。顶部加载条不用于后台轮询或正文流。品牌图标复用北极小站雪花 SVG。
 - 聊天页按 `VisualViewport` 布局，消息与会话列表各自滚动。移动端进入具体对话后隐藏底栏，并保留安全区。桌面折叠按钮位于主导航，保留草稿、阅读位置与生成状态。
-- 阅读列最大 740px。界面采用右侧用户气泡、无气泡角色正文与顶部头像。页面支持全局或会话背景立绘（`characterBackground` 默认关闭、`backgroundOpacity` 默认 20）。发送与停止用 44px 圆形按钮。单行输入伸展至 200px，支持 `Enter` 发送、`Shift+Enter` 换行及中文 IME 保护。点击输入显示 `/compress`、`/status` 与 `/ooc` 命令。右下角显示上下文占用 `%`（含草稿，点击显示 `用量 / 容量 tokens`）。
+- 阅读列最大 740px。界面采用右侧用户气泡、无气泡角色正文与顶部头像。页面支持全局或会话背景立绘（`characterBackground` 默认关闭、`backgroundOpacity` 默认 20）。
+- 发送与停止用 44px 圆形按钮。单行输入伸展至 200px，支持 `Enter` 发送、`Shift+Enter` 换行及中文 IME 保护。点击输入显示 `/compress`、`/status` 与 `/ooc` 命令。右下角显示上下文占用 `%`（含草稿，点击显示 `用量 / 容量 tokens`）。
 - 流式增量与候选不抢焦点，也不强制滚底。执行记录按服务端顺序位于正文上方与下方，随后显示最多 3 张候选按钮。
 
 ## API 清单
@@ -64,7 +72,7 @@ Cloudflare KV `PROMPTS` 使用 `dialogue-v3`（缺失时兼容读取 `dialogue-v
 - `POST /api/characters/generate`、`POST /api/characters/{avatar|portrait}/generate`、`GET/POST /api/characters`、`GET/PATCH/DELETE /api/characters/:id`、`GET /api/characters/:id/export`、`GET /api/characters/:id/{avatar|portrait}`
 - `GET /api/discover`、`POST /api/install`
 - `GET/POST /api/worldbooks`、`PATCH/DELETE /api/worldbooks/:id`、`GET /api/worldbooks/:id/export`
-- `GET/POST /api/sessions`、`GET/PATCH/DELETE /api/sessions/:id`、`POST /api/sessions/:id/{generate|stop|command}`、`PATCH/DELETE /api/sessions/:id/messages`、`GET /api/sessions/:id/export`
+- `GET/POST /api/sessions`、`GET/PATCH/DELETE /api/sessions/:id`、`GET /api/sessions/:id/generation`、`POST /api/sessions/:id/{generate|stop|skip-candidates|command}`、`PATCH/DELETE /api/sessions/:id/messages`、`GET /api/sessions/:id/export`
 - `GET /api/messaging/telegram`、`POST /api/messaging/telegram/{codes|bind|commands}`、`DELETE /api/messaging/telegram/:id`、`GET /api/messaging/telegram/:id/status`、`POST /api/messaging/telegram/:id/resolve`（详情见 [MESSAGING](MESSAGING.md)）
 
 ## 规范与公开来源

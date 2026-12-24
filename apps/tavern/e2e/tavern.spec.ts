@@ -54,6 +54,7 @@ async function fixture(page:Page,{empty=false,fail=false,delay=false,streamDelay
    if(streamDelay){messages[messages.length-1]={...generated,status:'pending'};await route.fulfill({contentType:'text/event-stream',body:frames.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});return;}
    current.generationId=null;if(interrupted)frames.push({type:'error',message:'回复达到长度上限，内容已保存'} as never);frames.push({type:'done',message:generated} as never);await route.fulfill({contentType:'text/event-stream',body:frames.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});return;
   }
+  else if(p==='/api/sessions/s1/generation')data={generationId:current.generationId};
   else if(p==='/api/sessions/s1/stop'){messages=messages.map(m=>m.id===pending?{...m,status:'aborted',finishReason:'stopped'}:m);if(stopDelay)setTimeout(()=>current.generationId=null,1700);else current.generationId=null;}
   else if(p==='/api/sessions/s1/messages'){const target=messages.find(m=>m.id===body.messageId)!;messages=messages.filter(m=>Number(m.ordinal)<Number(target.ordinal)||(method==='PATCH'&&m.id===target.id));if(method==='PATCH')Object.assign(target,{content:body.content,candidates:[]});activities=activities.filter(a=>Number(a.ordinal)<Number(target.ordinal));}
   else if(p==='/api/sessions/s1/command'){const compress=body.content==='/compress';if(compress){estimatedTokens=4200;coveredMessages=3;}activities.push({id:body.requestId,messageId:null,ordinal:messages.at(-1)?.ordinal??-1,kind:compress?'compression':'status',title:compress?'压缩上下文':'当前状态',status:'completed',result:compress?{summary:{text:'旅人与岚在旅店交谈。',covered:['m1']}}:{state:{scene:'港城旅店'},context:{estimatedTokens,contextTokens:32768}},createdAt:1790990000003});}
@@ -169,8 +170,45 @@ test('candidate click sends exact text once and preserves the free draft after r
 });
 test('candidate tail keeps draft editable until the same generation finishes',async({page})=>{
  await fixture(page);
- await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!String(args[0]).endsWith('/generate'))return response;const wire=await response.text();const at=wire.indexOf('data: {"type":"done"');const before=wire.slice(0,at),after=wire.slice(at);return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(before+'data: {"type":"candidates_pending","messageId":"pending-1"}\n\n'));Object.assign(window,{finishCandidateTest:()=>{controller.enqueue(new TextEncoder().encode(after));controller.close();}});}}),{headers:response.headers});};});
- await startConversation(page);const input=page.getByLabel('发送消息',{exact:true});await input.fill('你好');await input.press('Enter');await expect(page.locator('.candidate-wait')).toBeVisible();await expect(input).toBeEnabled();await input.fill('等候时写下的下一句');await input.press('Enter');await expect(page.locator('.candidate-button')).toHaveCount(0);await shot(page,'chat-candidates-waiting.png');await page.evaluate(()=>{(window as typeof window & {finishCandidateTest:()=>void}).finishCandidateTest();});await expect(page.locator('.candidate-button')).toHaveCount(3);await expect(input).toHaveValue('等候时写下的下一句');
+ await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!String(args[0]).endsWith('/generate'))return response;const wire=await response.text();const at=wire.indexOf('data: {"type":"done"');const before=wire.slice(0,at).replace('"type":"start"','"type":"start","previousMessageId":"m1"'),after=wire.slice(at);return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(before+'data: {"type":"candidates_pending","messageId":"pending-1"}\n\n'));Object.assign(window,{finishCandidateTest:()=>{controller.enqueue(new TextEncoder().encode(after));controller.close();}});}}),{headers:response.headers});};});
+ await startConversation(page);const input=page.getByLabel('发送消息',{exact:true});await input.fill('你好');await input.press('Enter');await expect(page.locator('.candidate-wait')).toBeVisible();await expect(input).toBeEnabled();await input.fill('等候时写下的下一句');await expect(page.locator('.candidate-button')).toHaveCount(0);await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();await shot(page,'chat-candidates-waiting.png');await page.evaluate(()=>{(window as typeof window & {finishCandidateTest:()=>void}).finishCandidateTest();});await expect(page.locator('.candidate-button')).toHaveCount(3);await expect(input).toHaveValue('等候时写下的下一句');
+});
+
+test('sends during Director once, reconciles real IDs and avoids full reloads',async({page})=>{
+ await fixture(page);await startConversation(page);
+ const input=page.getByLabel('发送消息',{exact:true});
+ let reloads=0,skips=0;
+ const sent:string[]=[];
+ page.on('request',req=>{if(req.method()==='GET'&&/\/api\/sessions(\/s1)?$/.test(req.url()))reloads++;});
+ await page.route('**/api/sessions/s1/skip-candidates',async route=>{
+  expect(route.request().postDataJSON()).toEqual({generationId:'reply1'});skips++;
+  await route.fulfill({json:{ok:true}});
+  await page.evaluate(()=> (window as typeof window&{finishTurn:()=>void}).finishTurn());
+ });
+ await page.route('**/api/sessions/s1/generate',async route=>{
+  const {requestId,content}=route.request().postDataJSON();sent.push(content);
+  const n=sent.length,messageId='reply'+n;
+  const user={id:'user'+n,role:'user',content,status:'completed',ordinal:2*n-1,requestId,createdAt:Date.now()};
+  const events=[{type:'start',requestId,messageId,user,previousMessageId:n===1?'m1':'reply1'},
+   {type:'delta',text:'上半'},{type:'delta',text:'下半'},{type:'candidates_pending',messageId},
+   {type:'done',updatedAt:Date.now(),message:{...user,id:messageId,role:'assistant',content:'上半下半',ordinal:2*n,finishReason:'stop'}}];
+  await route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
+ });
+ await page.evaluate(()=>{
+  const original=window.fetch;let first=true;
+  window.fetch=async(...args)=>{
+   const response=await original(...args);if(!first||!String(args[0]).endsWith('/generate'))return response;
+   first=false;const wire=await response.text(),at=wire.indexOf('data: {"type":"done"');
+   return new Response(new ReadableStream({start(controller){
+    controller.enqueue(new TextEncoder().encode(wire.slice(0,at)));
+    Object.assign(window,{finishTurn:()=>{controller.enqueue(new TextEncoder().encode(wire.slice(at)));controller.close();}});
+   }}),{headers:response.headers});
+  };
+ });
+ await input.fill('第一句');await input.press('Enter');await expect(page.locator('.candidate-wait')).toBeVisible();
+ await expect(page.getByText('上半下半')).toBeVisible();await input.fill('第二句');await input.press('Enter');
+ await expect(page.getByText('上半下半')).toHaveCount(2);await expect(page.getByRole('button',{name:'会话设置'})).toBeEnabled();
+ expect(sent).toEqual(['第一句','第二句']);expect(skips).toBe(1);expect(reloads).toBe(0);
 });
 
 test('character creation generates from input then edits and saves with recoverable failures',async({page})=>{

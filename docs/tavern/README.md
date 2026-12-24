@@ -8,7 +8,7 @@
 - 对话模型目录经 `AI_SERVICE` 读取 AI 平台，客户端只保存逻辑 ID。模型参数与候选见 [MODELS](MODELS.md)。
 - 会话全由服务端持久化，不执行角色扩展脚本。不得虚构推荐、评分、历史或候选。
 - 公开角色目录固定 revision，完成校验后原子切换。上游失败时明确报错。
-- Gateway 保存完整请求与回复（含 `app`、`task`、`username` 三项 metadata）。当前证据缺口见 [PROGRESS](PROGRESS.md)。
+- Gateway 保存完整请求与回复，元数据仅含 `app` 和 `task`。当前证据缺口见 [PROGRESS](PROGRESS.md)。
 - 会话删除必须清空对应 DO 全部存储与 alarm 后再返回。D1 删除标记阻止复活，详见 [DO 与迁移一致性](AGENT.md#do与迁移一致性)。
 
 ## 按任务读取

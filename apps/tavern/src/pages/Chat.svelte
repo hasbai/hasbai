@@ -27,6 +27,15 @@
  let availableCommands=$derived(commands.filter(c=>!text.trim().startsWith('/')||c.label.startsWith(text.trim())));
  let usedTokens=$derived((context?.estimatedTokens??0)+Math.ceil(estimateTokens(userPrompt(text))*(context?.inputRatio??1.2))+(text.trim()?8:0));
  let percent=$derived(context?.contextTokens?Math.round(usedTokens/context.contextTokens*100):null);
+ let byMessage=$derived.by(()=>{
+  const groups=new Map<string|null,AgentActivity[]>();
+  for(const activity of activities){
+   const group=groups.get(activity.messageId);
+   if(group)group.push(activity);else groups.set(activity.messageId,[activity]);
+  }
+  return groups;
+ });
+ let commandRecords=$derived(byMessage.get(null)??[]);
  let systemTemplate=$state(DEFAULT_SETTINGS.systemPrompt);
  let models=$state<ModelOption[]>([]),candidatePending=$state(''),copied=$state('');
  let input=$state<HTMLTextAreaElement>();
@@ -39,7 +48,37 @@
  const portraitUrl=$derived(active?.portraitImageId?characterImageUrl(active.portraitImageId,'portrait'):'');
  onMount(()=>{void load();});onDestroy(()=>{alive=false;selectionVersion++;abort?.abort();if(poll)clearTimeout(poll);if(copyTimer)clearTimeout(copyTimer);});
  async function load(){loading=true;error='';try{sessions=(await api.request<{sessions:Session[]}>('sessions')).sessions;if(initialId)await select(initialId);}catch(e){error=(e as Error).message;}finally{loading=false;}}
- async function select(id:string,silent=false){if(generating)return;const changed=active?.id!==id;const version=++selectionVersion;busy=true;backgroundRefresh=silent;if(changed){modelProgress=undefined;copied='';if(copyTimer){clearTimeout(copyTimer);copyTimer=undefined;}}candidatePending='';error='';try{const d=await api.request<SessionDetail>('sessions/'+id);if(!alive||version!==selectionVersion)return;const readingTop=log?.scrollTop??0;active={...d.session,settings:{...DEFAULT_SETTINGS,...d.session.settings}};messages=d.messages;activities=d.activities??[];context=d.context;generationId=d.session.generationId??'';if(poll)clearTimeout(poll);if(generationId&&!generating)poll=setTimeout(()=>{if(alive&&active?.id===id&&version===selectionVersion)void select(id,true);},1200);mobileList=false;await tick();if(alive&&version===selectionVersion&&log)log.scrollTop=changed?log.scrollHeight:readingTop;}catch(e){if(alive&&version===selectionVersion)error=(e as Error).message;}finally{if(alive&&version===selectionVersion){busy=false;backgroundRefresh=false;}}}
+ function pollGeneration(id:string,version:number){
+  poll=setTimeout(async()=>{
+   if(!alive||active?.id!==id||version!==selectionVersion)return;
+   const state=await api.request<{generationId:string|null}>('sessions/'+id+'/generation').catch(()=>null);
+   if(!alive||active?.id!==id||version!==selectionVersion)return;
+   if(state?.generationId===generationId){
+    error='';
+    pollGeneration(id,version);
+   }
+   else await select(id,true);
+  },1200);
+ }
+ async function select(id:string,silent=false){
+  if(generating)return;
+  const changed=active?.id!==id,version=++selectionVersion;
+  busy=true;backgroundRefresh=silent;
+  if(changed){modelProgress=undefined;copied='';if(copyTimer){clearTimeout(copyTimer);copyTimer=undefined;}}
+  candidatePending='';error='';
+  try{
+   const d=await api.request<SessionDetail>('sessions/'+id);
+   if(!alive||version!==selectionVersion)return;
+   const readingTop=log?.scrollTop??0;
+   active={...d.session,settings:{...DEFAULT_SETTINGS,...d.session.settings}};
+   messages=d.messages;activities=d.activities??[];context=d.context;generationId=d.session.generationId??'';
+   if(poll)clearTimeout(poll);
+   if(generationId&&!generating)pollGeneration(id,version);
+   mobileList=false;await tick();
+   if(alive&&version===selectionVersion&&log)log.scrollTop=changed?log.scrollHeight:readingTop;
+  }catch(e){if(alive&&version===selectionVersion)error=(e as Error).message;}
+  finally{if(alive&&version===selectionVersion){busy=false;backgroundRefresh=false;}}
+ }
  function keydown(e:KeyboardEvent){
   if(e.isComposing||composing||e.keyCode===229)return;
   if(e.key==='Escape'){commandOpen=false;commandIndex=-1;return;}
@@ -57,21 +96,93 @@
   try{await api.request('sessions/'+sessionId+'/command','POST',{requestId:crypto.randomUUID(),content:'/'+command});await select(sessionId);}
   catch(e){error=(e as Error).message;if(fromText)text=original;}finally{busy=false;commandRunning=false;}
  }
- async function send(regenerate=false,candidate?:{messageId:string;content:string},target?:Message){if(!active||generating||busy||active.generationId||(!regenerate&&!(candidate?.content??text).trim()))return;if(candidate&&(messages.at(-1)?.id!==candidate.messageId||!messages.at(-1)?.candidates?.includes(candidate.content)))return;const command=!regenerate&&!candidate?directCommand(text):null;if(command){await runCommand(command);return;}commandOpen=false;commandIndex=-1;error='';modelProgress=undefined;generating=true;abort=new AbortController();const requestId=crypto.randomUUID(),sessionId=active.id;let pending='';const content=candidate?.content??text;candidatePending='';messages=messages.map(m=>({...m,candidates:[]}));
-  if(!regenerate&&!candidate)text='';
-  try{await api.generate(sessionId,{requestId,content,regenerate,...(target?{messageId:target.id}:{})},e=>{if(!alive||active?.id!==sessionId)return;
-   if(e.type==='start'){pending=e.messageId;generationId=e.messageId;if(active)active.generationId=e.messageId;if(!regenerate)messages=[...messages,{id:'local-user',role:'user',content,status:'completed',ordinal:messages.length,requestId,createdAt:Date.now()}];else {const selected=target??messages.at(-1);if(selected){messages=messages.filter(m=>m.ordinal<selected.ordinal||(selected.role==='user'&&m.id===selected.id));activities=activities.filter(a=>a.ordinal<selected.ordinal);}}messages=[...messages,{id:pending,role:'assistant',content:'',status:'pending',ordinal:messages.length,requestId,createdAt:Date.now()}];}
-   if(e.type==='activity')activities=activities.some(a=>a.id===e.activity.id)?activities.map(a=>a.id===e.activity.id?e.activity:a):[...activities,e.activity];
+ let sendingId='',canSkip=$state(false),queued=$state('');
+ let canSendNext=$derived(!!candidatePending&&canSkip&&!!text.trim()&&!queued&&!directCommand(text));
+ async function send(regenerate=false,candidate?:{messageId:string;content:string},target?:Message){
+  if(!active||busy)return;
+  if(generating&&canSendNext&&!regenerate&&!candidate){
+   const current=generationId;
+   queued=text;text='';
+   try{await api.request('sessions/'+active.id+'/skip-candidates','POST',{generationId:current});}
+   catch(e){if(alive&&generationId===current){text=queued;queued='';error=(e as Error).message;}}
+   return;
+  }
+  const content=candidate?.content??text;
+  if(generating||active.generationId||(!regenerate&&!content.trim()))return;
+  const last=messages.at(-1);
+  if(candidate&&(last?.id!==candidate.messageId||!last.candidates?.includes(candidate.content)))return;
+  const command=!regenerate&&!candidate?directCommand(text):null;
+  if(command){await runCommand(command);return;}
+  commandOpen=false;commandIndex=-1;error='';modelProgress=undefined;generating=true;canSkip=false;
+  const controller=new AbortController();abort=controller;
+  const requestId=crypto.randomUUID(),sessionId=active.id;
+  sendingId=requestId;candidatePending='';
+  let pending='',aligned=false,completed=false;
+  if(!regenerate){
+   if(!candidate)text='';
+   messages.push({id:requestId,role:'user',content:content.trim(),status:'pending',ordinal:(last?.ordinal??-1)+1,requestId,createdAt:Date.now()});
+  }
+  try{await api.generate(sessionId,{requestId,content,regenerate,...(target?{messageId:target.id}:{})},e=>{
+   if(!alive||active?.id!==sessionId)return;
+   if(e.type==='start'){
+    pending=e.messageId;generationId=pending;active.generationId=pending;
+    canSkip=e.previousMessageId!==undefined;
+    aligned=canSkip&&e.previousMessageId===(last?.id??null)&&(regenerate||!!e.user);
+    if(!regenerate){
+     const index=messages.length-1;
+     messages[index]=e.user??{...messages[index],status:'completed'};
+    }else{
+     const selected=target??last;
+     if(selected){messages=messages.filter(m=>m.ordinal<selected.ordinal||(selected.role==='user'&&m.id===selected.id));activities=activities.filter(a=>a.ordinal<selected.ordinal);}
+    }
+    messages.push({id:pending,role:'assistant',content:'',status:'pending',ordinal:(messages.at(-1)?.ordinal??-1)+1,requestId,createdAt:Date.now()});
+   }
+   if(e.type==='activity'){
+    const index=activities.findIndex(a=>a.id===e.activity.id);
+    if(index<0)activities.push(e.activity);else activities[index]=e.activity;
+   }
    if(e.type==='context')context=e.context;
    if(e.type==='progress')modelProgress=e.phase===null?undefined:{messageId:e.messageId,target:e.target,phase:e.phase,reasoning:(e.phase==='prefill'?'':modelProgress?.reasoning??'')+(e.text??'')};
-   if(e.type==='delta')messages=messages.map(m=>m.id===pending?{...m,content:m.content+e.text}:m);
+   if(e.type==='delta'){
+    const reply=messages.at(-1);
+    if(reply?.id===pending)reply.content+=e.text;
+   }
    if(e.type==='candidates_pending'){candidatePending=e.messageId;modelProgress=undefined;}
    if(e.type==='error')error=e.message;
-   if(e.type==='done'){messages=messages.map(m=>m.id===pending?e.message:m);if(e.message.finishReason)error='';}
-  },abort.signal);}catch(e){if(alive&&!abort.signal.aborted){error=(e as Error).message;if(!pending&&!regenerate&&!candidate)text=text?content+'\n'+text:content;}}
-  finally{if(alive&&active?.id===sessionId){generating=false;modelProgress=undefined;candidatePending='';generationId='';if(active)active.generationId=null;const failure=error;await select(sessionId,true);error=failure;sessions=(await api.request<{sessions:Session[]}>('sessions').catch(()=>({sessions}))).sessions;}}
+   if(e.type==='done'&&e.message.id===pending){
+    messages[messages.length-1]=e.message;
+    if(e.message.finishReason)error='';
+    completed=e.message.status==='completed'&&e.message.finishReason==='stop';
+    if(completed&&aligned&&e.updatedAt!==undefined){
+     active.updatedAt=e.updatedAt;
+     sessions=[{...active,generationId:null},...sessions.filter(s=>s.id!==sessionId)];
+    }else aligned=false;
+   }
+  },controller.signal);}catch(e){
+   if(alive&&!controller.signal.aborted){error=(e as Error).message;if(!pending&&!regenerate&&!candidate)text=text?content+'\n'+text:content;}
+  }finally{
+   if(alive&&active?.id===sessionId){
+    generating=false;modelProgress=undefined;candidatePending='';generationId='';sendingId='';active.generationId=null;
+    if(!pending&&!regenerate&&messages.at(-1)?.id===requestId)messages.pop();
+    const next=queued;queued='';if(next)text=next;
+    if(!completed||!aligned){
+     const failure=error;await select(sessionId,true);
+     if(alive&&active?.id===sessionId&&failure)error=failure;
+    }
+    if(alive&&active?.id===sessionId&&next&&completed&&text===next&&!error)void send();
+   }
+  }
  }
- async function stop(){if(!active||!generationId)return;error='';try{await api.request('sessions/'+active.id+'/stop','POST',{generationId});abort?.abort();if(!generating)await select(active.id);}catch(e){error=(e as Error).message;}}
+ async function stop(){
+  if(!active||(!generationId&&!sendingId))return;
+  const controller=abort,id=active.id,requestId=sendingId;
+  error='';
+  try{
+   await api.request('sessions/'+id+'/stop','POST',generationId?{generationId}:{requestId});
+   if(!alive||active?.id!==id||requestId!==sendingId)return;
+   if(generating)controller?.abort();else await select(id);
+  }catch(e){if(alive&&active?.id===id&&requestId===sendingId)error=(e as Error).message;}
+ }
  async function openConfig(){if(!active)return;busy=true;error='';try{const [b,m,p]=await Promise.all([api.request<{worldbooks:Worldbook[]}>('worldbooks'),api.request<{models:ModelOption[]}>('models'),api.request<{texts:{systemTemplate:string}}>('prompts')]);books=b.worldbooks;models=m.models;systemTemplate=p.texts.systemTemplate;configDraft=structuredClone($state.snapshot(active));config=true;}catch(e){error=(e as Error).message;}finally{busy=false;}}
  async function saveConfig(){if(!active||!configDraft)return;busy=true;error='';try{const updated=await api.request<Session>('sessions/'+active.id,'PATCH',{title:configDraft.title,settings:configDraft.settings,bookIds:configDraft.bookIds});active={...active,...updated,avatarImageId:updated.avatarImageId??active.avatarImageId,portraitImageId:updated.portraitImageId??active.portraitImageId};config=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
  async function saveEdit(){if(!active||!editMessage)return;busy=true;error='';try{await api.request('sessions/'+active.id+'/messages','PATCH',{messageId:editMessage.id,content:editText});edit=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
@@ -90,14 +201,14 @@
    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll the reading region.) -->
    <div class="message-log" bind:this={log} role="log" tabindex="0" aria-label="消息历史" aria-live="off">
     <div class="reading-column">
-     <AgentActivities activities={activities.filter(a=>a.messageId===null&&a.ordinal<(messages[0]?.ordinal??Infinity))}/>
+     <AgentActivities activities={commandRecords.filter(a=>a.ordinal<(messages[0]?.ordinal??Infinity))}/>
      {#each messages as m,i(m.id)}
-      {@const records=messageActivities(activities,m.id)}
+      {@const records=messageActivities(byMessage.get(m.id)??[],m.id)}
       <article class="message" class:from-user={m.role==='user'} aria-label={`${m.role==='user'?'你的消息':'角色回复'}，第 ${m.ordinal+1} 条`}>
        <div class="message-body">
-        <AgentActivities activities={records.before} progress={modelProgress?.messageId===m.id&&modelProgress.target==='body'?modelProgress:undefined}/>
+        <AgentActivities activities={records.before} progress={m.status==='pending'&&modelProgress?.messageId===m.id&&modelProgress.target==='body'?modelProgress:undefined}/>
         {#if m.content}<p class="message-text">{m.content}</p>{/if}
-        <AgentActivities activities={records.after} progress={modelProgress?.messageId===m.id&&modelProgress.target==='director'?modelProgress:undefined}/>
+        <AgentActivities activities={records.after} progress={m.status==='pending'&&modelProgress?.messageId===m.id&&modelProgress.target==='director'?modelProgress:undefined}/>
         {#if m.status==='error'||m.status==='aborted'}
          <div class="message-outcome" role="status"><span>{m.finishReason?generationNotice(m.finishReason):m.status==='aborted'?'已停止生成':'生成失败，请重试'}</span>
          </div>
@@ -120,7 +231,7 @@
         {/if}
        </div>
       </article>
-      <AgentActivities activities={activities.filter(a=>a.messageId===null&&a.ordinal>=m.ordinal&&a.ordinal<(messages[i+1]?.ordinal??Infinity))}/>
+      <AgentActivities activities={commandRecords.filter(a=>a.ordinal>=m.ordinal&&a.ordinal<(messages[i+1]?.ordinal??Infinity))}/>
      {/each}
     </div>
    </div>
@@ -130,8 +241,9 @@
     {#if commandOpen&&availableCommands.length&&!generating&&!active.generationId}<div class="command-menu" id="composer-commands" role="listbox" aria-label="可用命令">{#each availableCommands as command,i}<button id={`command-${command.id}`} role="option" aria-selected={commandIndex===i} type="button" onpointerdown={e=>e.preventDefault()} onclick={()=>chooseCommand(command.id)}><strong>{command.label}</strong><span>{command.description}</span></button>{/each}</div>{/if}
     <div class="composer-inner">
      <label class="sr-only" for="message-input">发送消息</label>
-     <textarea id="message-input" bind:this={input} bind:value={text} placeholder="写下你的行动或对白…" rows="1" maxlength={24000} disabled={busy&&!generating} role="combobox" aria-expanded={commandOpen&&availableCommands.length>0} aria-controls="composer-commands" aria-autocomplete="list" aria-activedescendant={commandIndex>=0&&availableCommands[commandIndex]?`command-${availableCommands[commandIndex].id}`:undefined} onfocus={()=>{commandOpen=true;commandIndex=-1;}} onclick={()=>commandOpen=true} oninput={()=>{commandOpen=text.trim().startsWith('/')||!text.trim();commandIndex=-1;}} onblur={e=>{if(!(e.relatedTarget instanceof HTMLElement)||!e.relatedTarget.closest('.command-menu'))commandOpen=false;}} oncompositionstart={()=>composing=true} oncompositionend={()=>composing=false} onkeydown={keydown}></textarea>
+     <textarea id="message-input" bind:this={input} bind:value={text} placeholder="写下你的行动或对白…" rows="1" maxlength={24000} disabled={(busy&&!generating)||!!queued} role="combobox" aria-expanded={commandOpen&&availableCommands.length>0} aria-controls="composer-commands" aria-autocomplete="list" aria-activedescendant={commandIndex>=0&&availableCommands[commandIndex]?`command-${availableCommands[commandIndex].id}`:undefined} onfocus={()=>{commandOpen=true;commandIndex=-1;}} onclick={()=>commandOpen=true} oninput={()=>{commandOpen=text.trim().startsWith('/')||!text.trim();commandIndex=-1;}} onblur={e=>{if(!(e.relatedTarget instanceof HTMLElement)||!e.relatedTarget.closest('.command-menu'))commandOpen=false;}} oncompositionstart={()=>composing=true} oncompositionend={()=>composing=false} onkeydown={keydown}></textarea>
      {#if context}<Popover.Root><Popover.Trigger class={percent!==null&&percent>=90?'context-trigger context-warn':'context-trigger'} aria-label="上下文占用"><span class="context-ring" aria-hidden="true" style={`--usage:${Math.min(100,percent??0)}%`}></span><span>{percent===null?'—':percent+'%'}</span></Popover.Trigger><Popover.Content trapFocus={false} side="top" align="end" class="context-details" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>{if(document.activeElement===input)e.preventDefault();}}><Popover.Title role="heading" aria-level={2}>上下文占用</Popover.Title><p class="context-count">{usedTokens.toLocaleString()} / {context.contextTokens?.toLocaleString()??'—'} tokens</p></Popover.Content></Popover.Root>{/if}
+     {#if canSendNext}<Button class="composer-submit" type="submit" aria-label="发送"><ArrowUp size={22} strokeWidth={2} aria-hidden="true"/></Button>{/if}
      {#if generating||active.generationId}<Button class="composer-submit" type="button" aria-label="停止" onclick={stop}><Square size={18} fill="currentColor" aria-hidden="true"/></Button>
      {:else}<Button class="composer-submit" type="submit" aria-label="发送" disabled={!text.trim()||busy}><ArrowUp size={22} strokeWidth={2} aria-hidden="true"/></Button>{/if}
     </div>

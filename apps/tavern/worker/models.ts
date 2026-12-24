@@ -13,10 +13,10 @@ function defaultContextTokens(env: Env): number {
  return Number.isSafeInteger(configured) && configured >= 1024 ? configured : DEFAULT_CONTEXT_TOKENS;
 }
 
-async function catalog(env: Env): Promise<CatalogModel[]> {
+async function catalog(env: Env, contextModel?: string): Promise<CatalogModel[]> {
  if (!env.AI_SERVICE) throw new HttpError(503, 'AI 服务未配置');
  let response: Response;
- try { response = await env.AI_SERVICE.fetch(AI_ORIGIN + '/internal/models', {method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10000)}); }
+ try { response = await env.AI_SERVICE.fetch(AI_ORIGIN + '/internal/models', {method: 'GET', headers: contextModel ? {'X-Context-Model': contextModel} : undefined, redirect: 'manual', signal: AbortSignal.timeout(10000)}); }
  catch { throw new HttpError(502, 'AI 平台模型列表暂时不可用，请重试'); }
  if (!response.ok) { await response.body?.cancel(); throw new HttpError(502, 'AI 平台模型列表暂时不可用，请重试'); }
  let body: {data?: CatalogModel[]};
@@ -27,11 +27,13 @@ async function catalog(env: Env): Promise<CatalogModel[]> {
 }
 /** Context size comes from the discovered catalog; explicit upstream errors can only lower it. It never gates routing. */
 export async function capabilities(env: Env, _ctx: Pick<ExecutionContext, 'waitUntil'>, modelId = 'dynamic/rp'): Promise<Capability> {
- const entry = (await catalog(env).catch(() => [])).find(m => m.id === modelId);
- return capability(env, entry?.target ?? modelId, entry?.context_tokens, defaultContextTokens(env));
+ const entry = (await catalog(env, modelId).catch(() => [])).find(m => m.id === modelId);
+ const key=entry?.target??modelId;
+ const cached=await env.DB.prepare('SELECT value_json,expires_at FROM model_capabilities WHERE id=?').bind(key).first<CapacityRow>();
+ return capability(key,cached,entry?.context_tokens,defaultContextTokens(env));
 }
-async function capability(env: Env, key: string, contextTokens?: number, fallback?: number): Promise<Capability> {
- const cached = await env.DB.prepare('SELECT value_json,expires_at FROM model_capabilities WHERE id=?').bind(key).first<{value_json: string; expires_at: number}>();
+type CapacityRow = {value_json:string;expires_at:number};
+function capability(key:string,cached:CapacityRow|null|undefined,contextTokens?:number,fallback?:number):Capability {
  const feedback = cached && cached.expires_at > Date.now() ? JSON.parse(cached.value_json) as Capability : undefined;
  const limit = feedback?.source === 'upstream:limit' && Number.isSafeInteger(feedback.contextTokens) ? feedback.contextTokens : null;
  if (limit !== null && (contextTokens === undefined || limit < contextTokens)) return {...feedback!, modelId: key};
@@ -41,13 +43,17 @@ async function capability(env: Env, key: string, contextTokens?: number, fallbac
 }
 export async function modelOptions(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'>): Promise<ModelOption[]> {
  const models = await catalog(env);
- return Promise.all(models.map(async m => ({
-  id: m.id, name: m.name, ...(typeof m.provider === 'string' ? { provider: m.provider } : {}), available: true, contextTokens: (await capability(env, m.target ?? m.id, m.context_tokens)).contextTokens,
+ if(!models.length)return [];
+ const ids=models.map(m=>m.target??m.id);
+ const rows=await env.DB.prepare('SELECT id,value_json,expires_at FROM model_capabilities WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<CapacityRow & {id:string}>();
+ const limits=new Map(rows.results.map(row=>[row.id,row]));
+ return models.map((m,i) => ({
+  id: m.id, name: m.name, ...(typeof m.provider === 'string' ? { provider: m.provider } : {}), available: true, contextTokens: capability(ids[i], limits.get(ids[i]), m.context_tokens).contextTokens,
   parameters: {topK: true, penalties: true, thinking: true, topKMax: 1000},
- })));
+ }));
 }
 export async function validateModel(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'>, modelId: string) {
- if (!(await modelOptions(env, ctx)).some(m => m.id === modelId && m.available)) throw new HttpError(400, '模型不可用，请重新选择');
+ if (!(await catalog(env)).some(m => m.id === modelId)) throw new HttpError(400, '模型不可用，请重新选择');
 }
 export function modelInput(settings: Settings) {
  return { model: settings.modelId, min_p: settings.minP, repetition_penalty: settings.repetitionPenalty, temperature: settings.temperature, top_p: settings.topP, cache_prompt: true, chat_template_kwargs: { enable_thinking: settings.thinkingEnabled }, reasoning_effort: settings.thinkingEnabled ? settings.reasoningEffort : 'none', reasoning_format: 'deepseek', ...(settings.topK ? { top_k: settings.topK } : {}), frequency_penalty: settings.frequencyPenalty, presence_penalty: settings.presencePenalty, stream_options: { include_usage: true } };

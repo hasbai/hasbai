@@ -13,7 +13,7 @@ Telegram 与浏览器共用 Tavern Agent。Saki 为普通 CCv2 角色卡，旧 S
 
 - 设置页「Telegram 接入」生成 10 分钟单次绑定码。绑定前必须选择本人已安装角色（不隐式同步内置原卡）。私聊 `/start <code>` 绑定账号。群管理员完成私聊绑定后，在群或话题发送定向 `/bind@机器人用户名 <code>`（绕过隐私模式限制）。系统校验账号关联与群管理员身份，并创建独立群会话（不继承浏览器 persona 与系统提示）。
 - 设置页支持按对话 ID 与话题 ID 直接绑定（不消费绑定码，不支持频道）。绑定只读角色快照。更新 Saki 必须先改卡，再经 [会话接口](ARCHITECTURE.md#api-清单) 同步。
-- 管理接口验签共享 JWT，并按 `sub` 隔离。Gateway `username` 取自 Auth0 claim。Webhook 只验配置 secret。绑定码不进入聊天记录或日志（完整权限见 [AUTHORIZATION](../AUTHORIZATION.md)）。
+- 管理接口验签共享 JWT，并按 `sub` 隔离。Gateway 元数据不含调用者的账号名。Webhook 只验配置 secret。绑定码不进入聊天记录或日志（完整权限见 [AUTHORIZATION](../AUTHORIZATION.md)）。
 
 ## 排队与投递
 
