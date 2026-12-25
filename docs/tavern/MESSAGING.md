@@ -1,6 +1,6 @@
 # Telegram 消息接入
 
-Telegram 与浏览器共用 Tavern Agent。Saki 为普通 CCv2 角色卡，旧 Saki Think、独立工具与路由不进入新链路。状态与摘要沿用 [AGENT](AGENT.md)。
+Telegram 使用服务端 Tavern Agent。绑定管理继续使用已授权的服务端 API。下文的浏览器操作指旧版客户端。Saki 为普通 CCv2 角色卡，旧 Saki Think、独立工具与路由不进入新链路。状态与摘要沿用 [AGENT](AGENT.md)。
 
 ## 模块、存储与命令
 

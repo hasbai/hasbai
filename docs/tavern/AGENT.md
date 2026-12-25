@@ -1,10 +1,20 @@
 # Tavern Agent 与会话一致性
 
-本契约适用于 `apps/tavern/worker/agent.ts`、`session-object.ts`、`session-store.ts`、检索与上下文模块。Director 与候选契约见 [MODELS](MODELS.md#正文结束后的-director-agent)。发布证据与差异见 [PROGRESS](PROGRESS.md)，旧试验见 [history/AGENT-ITERATIONS](history/AGENT-ITERATIONS.md)。
+## 本机会话
+
+`src/local/sessions.ts` 用 Web Locks 串行处理同一会话的写入。每次在锁内读取最新记录。生成开始时保存用户消息和中断占位。关闭页面会终止生成，重开后可重新生成。显式停止保留已收到的正文。
+
+`src/local/generation.ts` 先合并系统提示、角色卡、世界书、工具指导和摘要。随后附加近期历史、状态和本轮用户输入。工具从本地历史和已启用的世界书检索关键词。正文通过检查后，酒馆将状态与消息一起提交。候选另行生成。编辑、删除和重生成会截断后续消息并撤销相关状态。
+
+自动压缩和 `/compress` 共用 `shared/context.ts`。
+
+## 服务端会话
+
+以下契约适用于 `apps/tavern/worker/agent.ts`、`session-object.ts`、`session-store.ts`、检索与上下文模块。Director 与候选契约见 [MODELS](MODELS.md#正文结束后的-director-agent)。发布证据与差异见 [PROGRESS](PROGRESS.md)，旧试验见 [history/AGENT-ITERATIONS](history/AGENT-ITERATIONS.md)。
 
 ## 状态与工具
 
-Telegram 与浏览器共用会话入口（见 [MESSAGING](MESSAGING.md)）。每个 assistant 版本保存 before 与 after 状态及工具步骤：
+Telegram 与旧版客户端共用会话入口（见 [MESSAGING](MESSAGING.md)）。每个 assistant 版本保存 before 与 after 状态及工具步骤：
 
 - **状态字段**：`scene`、`facts`、`relationships` 与 `inventory` 使用有界 JSON patch（省略保留，`null` 删除，白名单、深度与字节有界）。`goals` 最多 16 项，记录跟进事项、`owner`（`character` 或 `player`，同键不可变）、状态（`active`、`paused`、`completed`）、`pauseReason` 与 `completionEvidence`。`completionEvidence` 必须逐字引用已完成动作或结果（`player` 证据只取自用户原文）。普通闲聊不建目标，旧快照补空 `goals`，回顾不算恢复，已完成不重启。
 - **事务提交**：`update_state` 只在轮内暂存。只在正文正常完成且未停止时，DO 将状态与消息、快照及 revision 同事务提交。长度中断、停止、断流或工具失败不提交状态。

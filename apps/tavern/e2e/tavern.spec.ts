@@ -28,7 +28,6 @@ async function fixture(page:Page,{empty=false,fail=false,delay=false,streamDelay
   if(p==='/api/models')data={models:[{id:'dynamic/rp',provider:'dynamic',name:'RP 动态路由',available:true,contextTokens:16384,parameters:{topK:true,penalties:true,thinking:true,topKMax:1000}},{id:'custom-main/qwen3',name:'qwen3',provider:'main',available:true,contextTokens:32768,parameters:{topK:true,penalties:true,thinking:true,topKMax:1000}},{id:'custom-main/chat-b',name:'chat-b',provider:'main',available:true,contextTokens:null,parameters:{topK:true,penalties:true,thinking:true,topKMax:1000}},{id:'custom-labs/anthropic/claude-x',name:'anthropic/claude-x',provider:'labs',available:true,contextTokens:200000,parameters:{topK:true,penalties:true,thinking:true,topKMax:1000}}]};
   else if(p==='/api/prompts'){if(method==='PUT')promptTexts=body.texts;data={revision:'fixture',texts:promptTexts,admin:promptAdmin};}
   else if(p==='/api/settings'){if(method==='PUT')savedSettings=body;data=savedSettings;}
-  else if(p==='/api/messaging/telegram')data={configured:true,botUsername:'saki_main_bot',routes:[]};
   else if(p==='/api/characters'&&method==='GET')data={characters:cards};
   else if(p==='/api/characters'&&method==='POST'){const uploaded=multipart?body.card:req.headers()['x-filename']?raw:req.postDataJSON();expect(uploaded).not.toBeNull();cards.push({...character,id:'c2',name:uploaded.data.name,description:uploaded.data.description,card:uploaded,hasAvatar:!!(multipart?.get('avatar')||multipart?.get('avatarImageId')),avatarImageId:String(multipart?.get('avatarImageId')||'')||undefined,portraitImageId:String(multipart?.get('portraitImageId')||'')||undefined});data=cards.at(-1);}
   else if(p==='/api/characters/c1'&&method==='PATCH'){Object.assign(cards[0],{card:body.card,name:body.card.data.name,hasAvatar:!!(multipart?.get('avatar')||multipart?.get('avatarImageId'))||cards[0].hasAvatar,avatarImageId:String(multipart?.get('avatarImageId')||cards[0].avatarImageId||'')||undefined,portraitImageId:String(multipart?.get('portraitImageId')||cards[0].portraitImageId||'')||undefined});data=cards[0];}
@@ -244,27 +243,9 @@ test('manual character creation and closing a generation preserve isolation',asy
  await page.getByRole('button',{name:'创建角色'}).click();await page.getByLabel('角色名称').fill('旧草稿');await page.getByRole('button',{name:'AI 生成',exact:true}).click();await expect.poll(()=>started).toBe(true);await page.getByRole('button',{name:'取消生成并关闭'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await page.getByRole('button',{name:'创建角色'}).click();await expect(page.getByLabel('角色名称')).toHaveValue('');release!();await page.getByLabel('角色名称').fill('手写角色');await page.getByRole('button',{name:'保存角色',exact:true}).click();await expect(page.getByRole('heading',{name:'手写角色',exact:true})).toBeVisible();
 });
 
-test('telegram binds a character and resolves uncertain delivery without changing browser settings',async({page})=>{
- await fixture(page);await nav(page,'设置');await page.getByText('Telegram 接入',{exact:true}).click();await expect(page.getByLabel('对话角色',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'生成私聊绑定码'})).toBeDisabled();await shot(page,'telegram.png');
- await page.route('**/api/messaging/telegram/codes',route=>route.fulfill({json:{command:'/start 58cbca04-1b3a-493d-b0de-ccf38ac46a88',expiresAt:Date.now()+600000}}));
- await page.getByLabel('对话角色',{exact:true}).selectOption('c1');const created=page.waitForRequest(r=>r.url().endsWith('/messaging/telegram/codes'));await page.getByRole('button',{name:'生成私聊绑定码'}).click();expect((await created).postDataJSON()).toEqual({kind:'private',characterId:'c1'});await expect(page.getByText('/start 58cbca04-1b3a-493d-b0de-ccf38ac46a88',{exact:true})).toBeVisible();await shot(page,'telegram-code.png');
- await page.route('**/api/messaging/telegram',route=>route.fulfill({json:{configured:true,botUsername:'saki_main_bot',routes:[{id:'route',chat_id:-100123,thread_id:10,session_id:'s1',active:1}]}}));
- await page.route('**/api/messaging/telegram/route/status',route=>route.fulfill({json:{jobs:[{update_id:42,phase:'attention',error:'发送结果不明，请确认后重试或跳过'}]}}));
- await page.getByRole('button',{name:'刷新绑定'}).click();await expect(page.getByText('消息 42 · 发送结果不明，请确认后重试或跳过',{exact:true})).toBeVisible();await shot(page,'telegram-attention.png');
- const retry=page.waitForRequest(r=>r.url().endsWith('/route/resolve'));await page.getByRole('button',{name:'重试发送'}).click();expect((await retry).postDataJSON()).toEqual({action:'retry'});
- const unlink=page.waitForRequest(r=>r.url().endsWith('/telegram/route')&&r.method()==='DELETE');await page.getByRole('button',{name:'解绑',exact:true}).click();await unlink;
- await page.getByRole('button',{name:'查看对话'}).click();await expect(page).toHaveURL(/#chat$/);await expect(page.locator('#message-input')).toBeVisible();
-});
-test('telegram binds a chat ID with an optional topic and retains values after a rejected request',async({page})=>{
- await fixture(page);await nav(page,'设置');await page.getByText('Telegram 接入',{exact:true}).click();
- let attempts=0;await page.route('**/api/messaging/telegram/bind',async route=>{expect(route.request().postDataJSON()).toEqual({chatId:'-100456',threadId:'12',characterId:'c1'});if(++attempts===1)await route.fulfill({status:403,json:{message:'需要本人关联 Telegram 账号的群管理员身份'}});else await route.fulfill({status:201,json:{id:'id-bound',sessionId:'s2'}});});
- await page.getByLabel('对话角色',{exact:true}).selectOption('c1');await page.getByLabel('Telegram 对话 ID',{exact:true}).fill('-100456');await page.getByLabel('话题 ID（可选）',{exact:true}).fill('12');await page.getByRole('button',{name:'绑定对话',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('群管理员');await expect(page.getByLabel('Telegram 对话 ID',{exact:true})).toHaveValue('-100456');await expect(page.getByLabel('话题 ID（可选）',{exact:true})).toHaveValue('12');await shot(page,'telegram-id-error.png');
- await page.getByRole('button',{name:'绑定对话',exact:true}).click();await expect(page.getByText('已绑定 Telegram 对话。',{exact:true})).toBeVisible();await shot(page,'telegram-id-bound.png');
-});
 test('about visualizes the dialogue context and exposes the same application prompts',async({page})=>{
  const capture=async(name:string)=>{await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();window.scrollTo(0,0);});await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);await shot(page,name);};
- await fixture(page);await nav(page,'设置');await page.getByRole('link',{name:'关于',exact:true}).click();await expect(page).toHaveURL(/#about$/);await expect(page.getByRole('heading',{name:'关于酒馆',exact:true})).toBeVisible();await expect(page.getByText('Pi Agent → AI Gateway',{exact:true})).toBeVisible();await expect(page.getByText('固定行为规则',{exact:true})).toHaveCount(0);await expect(page.getByText('Cloudflare KV',{exact:true})).toHaveCount(0);await expect(page.locator('.agent-guide')).toHaveCount(0);
+ await fixture(page);await nav(page,'设置');await page.getByRole('link',{name:'关于',exact:true}).click();await expect(page).toHaveURL(/#about$/);await expect(page.getByRole('heading',{name:'关于酒馆',exact:true})).toBeVisible();await expect(page.getByText('浏览器直连模型服务',{exact:true})).toBeVisible();await expect(page.getByText('固定行为规则',{exact:true})).toHaveCount(0);await expect(page.getByText('Cloudflare KV',{exact:true})).toHaveCount(0);await expect(page.locator('.agent-guide')).toHaveCount(0);
  const stages=page.getByRole('group',{name:'查看请求阶段'});await expect(stages.getByRole('button',{name:'正文',exact:true})).toHaveAttribute('aria-pressed','true');await expect(page.getByLabel('正文协议',{exact:true})).toHaveCount(0);await expect(page.getByText('跨轮上下文',{exact:true})).toHaveCount(0);await expect(page.getByLabel('默认系统提示词模板',{exact:true})).toHaveValue(DEFAULT_PROMPTS.systemTemplate);await expect(page.getByLabel('我的系统提示词 · 新会话',{exact:true})).toHaveValue(settings.systemPrompt);await capture('about.png');
  await stages.getByRole('button',{name:'工具',exact:true}).click();await expect(page.getByLabel('工具使用指导',{exact:true})).toHaveValue(DEFAULT_PROMPTS.tools);await expect(page.getByLabel('search_memory · 检索说明',{exact:true})).toHaveValue(DEFAULT_PROMPTS.searchDescription);await capture('about-tools.png');
  await stages.getByRole('button',{name:'候选',exact:true}).click();await expect(page.getByRole('heading',{name:'候选任务 + 最新状态'})).toBeVisible();await expect(page.getByLabel('候选规则',{exact:true})).toHaveValue(DEFAULT_PROMPTS.director);await expect(page.getByLabel('正文协议',{exact:true})).toHaveCount(0);await expect(page.getByRole('heading',{name:'系统提示词',exact:true})).toBeVisible();await expect(page.getByText('用户系统提示词 + 角色卡 system_prompt',{exact:true})).toBeVisible();await expect(page.getByText('展开 system 组成',{exact:true})).toHaveCount(0);await capture('about-context.png');
@@ -363,7 +344,7 @@ test('desktop navigation collapses both rails without losing the conversation',a
  await page.setViewportSize({width:768,height:600});
  const brand=await page.locator('.navigation-heading .brand').boundingBox();const toggle=await page.getByRole('button',{name:'收起侧栏'}).boundingBox();expect(brand!.x+brand!.width).toBeLessThanOrEqual(toggle!.x);
  await shot(page,'chat-tablet-navigation.png');
- await page.setViewportSize({width:1024,height:320});await page.getByRole('button',{name:'退出',exact:true}).scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'退出',exact:true})).toBeInViewport();await expect(draft).toBeInViewport();await shot(page,'chat-short-desktop.png');
+ await page.setViewportSize({width:1024,height:320});await page.getByRole('button',{name:'切换浅色模式',exact:true}).scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'切换浅色模式',exact:true})).toBeInViewport();await expect(draft).toBeInViewport();await shot(page,'chat-short-desktop.png');
  await page.getByRole('button',{name:'收起侧栏'}).click();
  await page.setViewportSize({width:390,height:844});
  await expect(page.getByRole('link',{name:'角色库',exact:true})).toBeHidden();
@@ -604,4 +585,168 @@ test('chat avatar and adjustable portrait background persist with session settin
  await page.route('**/api/sessions/s1',route=>route.fulfill({json:{session:{...session,settings:{...settings,characterBackground:true,backgroundOpacity:35},avatarImageId:'b51f7180-6795-4a3a-8ec6-060ebc3fe98b',portraitImageId:'d51f7180-6795-4a3a-8ec6-060ebc3fe98b'},messages:[greeting],activities:[]}}));
  await nav(page,'对话');await page.getByRole('button',{name:/港城的雨夜/}).click();
  await expect(page.locator('.chat-character-avatar img')).toHaveCount(0);await expect(page.locator('.chat-character-avatar')).toHaveText('岚');await expect(background).toHaveCount(0);
+});
+
+test('local provider configuration', async ({page, context}) => {
+  const endpoint = 'https://example.test/v1';
+  let calls = 0;
+  const serverRequests: string[] = [];
+  page.on('request', req => {if (new URL(req.url()).pathname.startsWith('/api/')) serverRequests.push(req.url());});
+  await page.route(endpoint + '/models', route => route.fulfill({json: {data:[{id:'demo', context_length:8192}]}}));
+  await page.route(endpoint + '/chat/completions', async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe('Bearer test-value');
+    const payload = request.postDataJSON();
+    expect(payload.model).toBe('demo');
+    expect(payload.top_k).toBe(20);
+    expect(payload.reasoning_effort).toBe('none');
+    expect(payload.chat_template_kwargs.enable_thinking).toBe(false);
+    expect(payload.messages[0].content).toContain(raw.data.description);
+    calls++;
+    if (calls === 1) {
+      const tool = {index:0, id:'search', type:'function', function:{name:'search_memory', arguments:JSON.stringify({query:'地图'})}};
+      const chunk = {choices:[{delta:{content:'岚打开抽屉。',tool_calls:[tool]},finish_reason:'tool_calls'}]};
+      await route.fulfill({contentType:'text/event-stream', body:'data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n'});
+      return;
+    }
+    if (payload.response_format) {
+      expect(payload.messages.slice(-4, -1)).toMatchObject([
+        {role:'assistant',content:'岚打开抽屉。'}, {role:'tool',tool_call_id:'search'}, {role:'assistant',content:'岚递来一张地图。'},
+      ]);
+    }
+    const content = payload.response_format ? JSON.stringify({choices:['打开窗户','喝一口热茶','拿起地图']}) : '岚递来一张地图。';
+    const chunk = {choices:[{delta:{content}, finish_reason:'stop'}]};
+    await route.fulfill({contentType:'text/event-stream', body:'data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n'});
+  });
+  await page.goto('/#settings');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.getByRole('button',{name:'添加服务'}).click();
+  await page.getByLabel('服务名称').fill('本地测试');
+  await page.getByLabel('API 地址').fill(endpoint);
+  await page.getByLabel('API Key').fill('test-value');
+  await page.getByRole('button',{name:'获取模型'}).click();
+  await expect(page.getByLabel('选择服务模型')).toHaveText('demo');
+  await page.getByLabel('扩展采样参数',{exact:true}).check();
+  await page.locator('#provider-name').focus();
+  await shot(page,'provider.png');
+  await page.getByRole('button',{name:'保存服务'}).click();
+  await page.getByRole('button',{name:'保存设置'}).click();
+  await expect(page.getByRole('status')).toHaveText('已保存');
+  await nav(page,'角色库');
+  await page.getByLabel('导入角色卡',{exact:true}).setInputFiles({name:'card.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+  await startConversation(page);
+  const input = page.getByLabel('发送消息',{exact:true});
+  await input.fill('有地图吗？');
+  await input.press('Enter');
+  await expect(page.locator('.candidate-button')).toHaveCount(3);
+  expect(calls).toBe(3);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button',{name:'导出对话'}).click();
+  const transcript = readFileSync(await (await download).path(), 'utf8');
+  expect(transcript).toContain('岚递来一张地图。');
+  expect(transcript).not.toContain('test-value');
+  await context.setOffline(true);
+  await page.reload();
+  await page.locator('.conversation-list button').filter({hasText:'岚'}).first().click();
+  await expect(page.getByText('岚打开抽屉。岚递来一张地图。',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'删除会话'}).click();
+  await page.getByRole('button',{name:'确认'}).click();
+  await expect(page.locator('.conversation-list button').filter({hasText:'岚'})).toHaveCount(0);
+  expect(serverRequests).toEqual([]);
+});
+
+test('standard provider compresses history for the complete candidate request', async ({page}) => {
+  const endpoint = 'https://standard.test/v1';
+  const opening = '山'.repeat(1550);
+  const reply = '水'.repeat(1450);
+  const stages: string[] = [];
+  await page.route(endpoint + '/models', route => route.fulfill({json:{data:[{id:'strict',context_length:4096}]}}));
+  await page.route(endpoint + '/chat/completions', async route => {
+    const body = route.request().postDataJSON();
+    for (const key of ['min_p','repetition_penalty','chat_template_kwargs','top_k','reasoning_effort']) {
+      expect(body).not.toHaveProperty(key);
+    }
+    let content = reply;
+    if (body.response_format) {
+      stages.push('director');
+      expect(body.messages[0].content).toContain('在山中');
+      expect(body.messages.at(-2).content).toBe(reply);
+      content = JSON.stringify({choices:['休息','继续','返回']});
+    } else if (body.messages.at(-1).content === DEFAULT_PROMPTS.summaryTask) {
+      stages.push('summary');
+      expect(body.messages[0].content).toBe(opening);
+      content = '在山中';
+    } else {
+      stages.push('body');
+      expect(body.messages.at(-2).content).toBe(opening);
+    }
+    await route.fulfill({json:{choices:[{message:{content},finish_reason:'stop'}]}});
+  });
+  await page.goto('/#settings');
+  await page.getByRole('button',{name:'添加服务'}).click();
+  await page.getByLabel('API 地址').fill(endpoint);
+  await page.getByRole('button',{name:'获取模型'}).click();
+  await expect(page.getByLabel('选择服务模型')).toHaveText('strict');
+  await page.getByRole('button',{name:'保存服务'}).click();
+  await page.getByRole('button',{name:'保存设置'}).click();
+  await expect(page.getByRole('status')).toHaveText('已保存');
+  await nav(page,'角色库');
+  const card = {name:'岚', first_mes:opening, alternate_greetings:[opening]};
+  await page.getByLabel('导入角色卡',{exact:true}).setInputFiles({name:'card.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(card))});
+  await startConversation(page);
+  const input = page.getByLabel('发送消息',{exact:true});
+  await input.fill('接下来呢？');
+  await input.press('Enter');
+  await expect(page.locator('.candidate-button')).toHaveCount(3);
+  expect(stages).toEqual(['body','summary','director']);
+});
+
+test('manual model learns the upstream limit and retries only after compression', async ({page}) => {
+  const endpoint = 'https://manual.test/v1';
+  const stages: string[] = [];
+  await page.route(endpoint + '/chat/completions', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.model).toBe('manual');
+    if (!stages.length) {
+      stages.push('rejected');
+      expect(body.messages.at(-2).content).toMatch(/雨很大|海风/);
+      await route.fulfill({status:400, json:{error:{message:'Maximum context length is 4096 tokens.'}}});
+      return;
+    }
+    let content: string;
+    if (body.messages.at(-1).content === DEFAULT_PROMPTS.summaryTask) {
+      stages.push('summary');
+      content = '岚在旅店。';
+    } else {
+      expect(body.messages[0].content).toContain('岚在旅店。');
+      if (body.response_format) {
+        stages.push('director');
+        content = JSON.stringify({choices:['坐下','喝茶','看地图']});
+      } else {
+        stages.push('retry');
+        expect(body.messages.at(-1).content).toContain('有空房吗');
+        content = '岚取下柜台上的钥匙。';
+      }
+    }
+    await route.fulfill({json:{choices:[{message:{content},finish_reason:'stop'}]}});
+  });
+  await page.goto('/#settings');
+  await page.getByRole('button',{name:'添加服务'}).click();
+  await page.getByLabel('API 地址').fill(endpoint);
+  await page.getByLabel('模型 ID',{exact:true}).fill('manual');
+  await page.getByRole('button',{name:'保存服务'}).click();
+  await page.getByRole('button',{name:'保存设置'}).click();
+  await expect(page.getByRole('status')).toHaveText('已保存');
+  await nav(page,'角色库');
+  await page.getByLabel('导入角色卡',{exact:true}).setInputFiles({name:'card.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+  await startConversation(page);
+  const input = page.getByLabel('发送消息',{exact:true});
+  await input.fill('有空房吗？');
+  await input.press('Enter');
+  await expect(page.locator('.candidate-button')).toHaveCount(3);
+  expect(stages).toEqual(['rejected','summary','retry','director']);
+  await page.reload();
+  await page.locator('.conversation-list button').filter({hasText:'岚'}).first().click();
+  await page.getByRole('button',{name:'上下文占用',exact:true}).click();
+  await expect(page.locator('.context-details')).toContainText('/ 4,096 tokens');
 });

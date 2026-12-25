@@ -2,9 +2,23 @@
 
 边界与路由见 [README](README.md)，当前证据限制见 [PROGRESS](PROGRESS.md)，辅助图解见 [ARCHITECTURE.html](ARCHITECTURE.html)。源码相对 `apps/tavern`。
 
+## 网页架构
+
+从仓库根运行 `pnpm dev:tavern`。生产构建运行 `pnpm --filter tavern build`。将 `dist/` 托管在 HTTPS 站点根目录。浏览器从 `index.html` 启动，使用哈希路由。页面无需登录或本地 Worker。
+
+- **离线运行**。首次联网打开后，Service Worker 按构建摘要缓存静态资源。新版本在旧页面关闭后接管。断网时可查看和编辑本机内容。推理和公开目录需要访问相应服务。
+- **数据**。`src/lib/api.ts` 将页面操作交给 `src/local/`。IndexedDB 保存角色卡、原件、图片、世界书、设置和会话。创建会话时复制角色、图片和设置。删除会话时一起删除目录项、历史和图片。主题存于 localStorage。
+- **作用域**。清理站点数据会删除本地记录。旧版云端数据和 Telegram 会话继续存于服务端。网页只读取本机记录。用户可导出 JSONL、角色卡及世界书。
+- **模型**。见 [模型配置](MODELS.md#网页模型配置)。关于页与运行时共用本机提示词。共享卡片解析、宏、世界书和工具规则位于 `shared/`。对话状态见 [本机会话](AGENT.md#本机会话)。
+- **发现**。浏览器按需直连 Chub 和 TheatreLM。TheatreLM 首次加载固定版本的完整目录。校验 SHA-256 后在内存中搜索。来源必须支持跨域。用户也可直接导入 JSON、PNG 或 CHARX。
+
+## 服务端兼容范围
+
+下文记录旧版 API、客户端交互和部署契约。[辅助图解](ARCHITECTURE.html) 展示服务端流程。
+
 ## 产品与范围
 
-Telegram 与浏览器共用同一会话 Agent（渠道契约见 [MESSAGING](MESSAGING.md)）。
+Telegram 与旧版客户端共用同一会话 Agent（渠道契约见 [MESSAGING](MESSAGING.md)）。
 
 | 页面 | 可执行功能 |
 | --- | --- |

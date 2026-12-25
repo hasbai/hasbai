@@ -69,7 +69,7 @@
         "settings",
         "page-states",
         "model-controls",
-        "telegram",
+        "providers",
         "progress-lifecycle",
         "model-selection",
         "chat-appearance"
@@ -388,7 +388,7 @@
     {
       "id": "about",
       "kind": "screenshot",
-      "description": "Pi Agent 对话流程、上下文顺序、精简行为规则、检索与原文读取说明；浅色和深色。",
+      "description": "本地对话流程、上下文顺序、精简行为规则、检索与原文读取说明；浅色和深色。",
       "evidence": [
         {
           "spec": "e2e/tavern.spec.ts",
@@ -429,33 +429,19 @@
       ]
     },
     {
-      "id": "telegram",
+      "id": "providers",
       "kind": "screenshot",
-      "description": "Telegram 角色与对话 ID 绑定、单次绑定码与不明发送处理。",
+      "description": "本机模型服务配置、手填模型与模型发现。",
       "evidence": [
         {
           "spec": "e2e/tavern.spec.ts",
-          "test": "telegram binds a character and resolves uncertain delivery without changing browser settings",
+          "test": "local provider configuration",
           "projects": [
             "iphone",
             "desktop"
           ],
           "snapshots": [
-            "telegram.png",
-            "telegram-code.png",
-            "telegram-attention.png"
-          ]
-        },
-        {
-          "spec": "e2e/tavern.spec.ts",
-          "test": "telegram binds a chat ID with an optional topic and retains values after a rejected request",
-          "projects": [
-            "iphone",
-            "desktop"
-          ],
-          "snapshots": [
-            "telegram-id-error.png",
-            "telegram-id-bound.png"
+            "provider.png"
           ]
         }
       ]

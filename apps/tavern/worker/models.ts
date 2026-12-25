@@ -1,5 +1,5 @@
 import { AI_ORIGIN } from '@hasbai/ai';
-import type { ModelOption, Settings } from '../shared/types';
+import type { ModelOption } from '../shared/types';
 import { boundedBody, HttpError } from './http';
 
 const TTL = 60 * 60 * 1000;
@@ -55,9 +55,7 @@ export async function modelOptions(env: Env, ctx: Pick<ExecutionContext, 'waitUn
 export async function validateModel(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'>, modelId: string) {
  if (!(await catalog(env)).some(m => m.id === modelId)) throw new HttpError(400, '模型不可用，请重新选择');
 }
-export function modelInput(settings: Settings) {
- return { model: settings.modelId, min_p: settings.minP, repetition_penalty: settings.repetitionPenalty, temperature: settings.temperature, top_p: settings.topP, cache_prompt: true, chat_template_kwargs: { enable_thinking: settings.thinkingEnabled }, reasoning_effort: settings.thinkingEnabled ? settings.reasoningEffort : 'none', reasoning_format: 'deepseek', ...(settings.topK ? { top_k: settings.topK } : {}), frequency_penalty: settings.frequencyPenalty, presence_penalty: settings.presencePenalty, stream_options: { include_usage: true } };
-}
+export { modelInput } from '../shared/model-input';
 /** Explicit upstream capacity is cached; generation compresses history before retrying. */
 export async function recordFeedback(env: Env, capability: Capability, feedback: { model?: string; contextLimit?: number }) {
  const limit = feedback.contextLimit;

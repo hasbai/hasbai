@@ -2,7 +2,11 @@
 
 按当前 `main` 实现与已保存证据整理。自动化、合并、自动部署与真实模型分别认定，历史入口证据不得外推到变更后的新入口。
 
-## 已实现
+## 网页
+
+网页使用本机 IndexedDB 与浏览器直连推理。离线运行见 [网页架构](ARCHITECTURE.md#网页架构)。下文记录服务端和旧版客户端证据。
+
+## 服务端已实现
 
 - **产品与存储**：已实现角色库与世界书导入导出、Chub 与 TheatreLM 搜卡安装、角色与图片 AI 生图及图床直连。也已实现线性历史编辑/删除/重生成、Telegram 消息中台接入与 Saki 切换。持久层包含每会话 SQLite DO、状态事务、`goals`、`search_memory`、`read_memory`、超限压缩与 DO 删除清空。
 - **推理与提示词**：已接入 Cloudflare Agents SDK（`Lifecycle` + `PiHarness`）、`@earendil-works/pi-durable` 与 `@earendil-works/pi-ai`，经 `AI_SERVICE` 调用统一 AI Worker。正文支持实时流式透传（已修复 `exceededCpu`）与前缀复用加独立 `DirectorAgent` 三候选。KV `dialogue-v3` 可编辑应用提示词与关于页同步已落地。

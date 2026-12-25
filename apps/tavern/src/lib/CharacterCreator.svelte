@@ -11,8 +11,10 @@
  import { avatarImage, MAX_AVATAR_BYTES } from '../../shared/avatar';
  import Avatar from './Avatar.svelte';
  import type { Api, CharacterImageDrafts } from './api';
+ import { useImage } from '../local/media.svelte';
  import { characterImageUrl } from '../../shared/character-images';
  let { api, character, onsave, oncancel, actions }: { api: Api; character?: Character; onsave: (card: JsonObject, images?: CharacterImageDrafts, startChat?: boolean) => Promise<void>; oncancel: () => void; actions?: Snippet } = $props();
+ const portrait = useImage(() => character?.portraitImageId, 'portrait');
  const original = untrack(() => $state.snapshot(character?.card));
  let draft = $state<CharacterDraft>(untrack(() => original ? characterDraft(original) : emptyCharacterDraft())), brief = $state(''), tagText = $state(untrack(() => draft.tags.join('，')));
  let images = $state<CharacterImageDrafts>({}), previews = $state<Record<string,string>>({}), imagePrompt = $state(''), generatingImage = $state<'avatar'|'portrait'>(), uploadingImage = $state(false);
@@ -93,7 +95,7 @@
     </div>
    </div>
    <section class="creator-portrait-card">
-    <div class="creator-portrait">{#if previews.portrait||character?.portraitImageId}<img src={previews.portrait||characterImageUrl(character!.portraitImageId!,'portrait')} alt="角色立绘" decoding="async"/>{:else}<span>尚无立绘</span>{/if}</div>
+    <div class="creator-portrait">{#if previews.portrait||portrait.url}<img src={previews.portrait||portrait.url} alt="角色立绘" decoding="async"/>{:else}<span>尚无立绘</span>{/if}</div>
     <div class="creator-portrait-meta">
      <h3>立绘</h3>
      <div class="creator-avatar-actions"><label class="image-upload"><Upload size={16} aria-hidden="true"/>上传立绘<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传立绘" onchange={event=>uploadImage(event,'portrait')}/></label><Button type="button" variant="outline" disabled={locked||![imagePrompt,draft.name,draft.description].some(text=>text.trim())} onclick={()=>generateImage('portrait')}><span aria-hidden="true">{#if generatingImage==='portrait'}<Spinner/>{:else}<Sparkles size={16}/>{/if}</span>AI 生成立绘</Button>{#if images.portrait}<Button type="button" variant="ghost" onclick={()=>images={...images,portrait:undefined}}>撤销立绘</Button>{/if}</div>
