@@ -6,7 +6,8 @@ import { generationNotice, isToolCapableFinish, mapUpstreamFinishReason } from '
 import { sseData } from '../../shared/sse';
 import type { PromptMessage } from '../../shared/prompt';
 import { DEFAULT_SETTINGS, type FinishReason, type JsonObject, type Settings } from '../../shared/types';
-import { call, connection, gateway } from './providers';
+import { contextLimit } from '../../shared/context';
+import { call, connection, ContextOverflow, gateway, recordLimit } from './providers';
 
 export type Connection = Awaited<ReturnType<typeof connection>>;
 export class Incomplete extends Error {
@@ -36,17 +37,36 @@ export async function infer({provider, model}: Connection, settings: Settings, m
     ...(provider.extensions || settings.thinkingEnabled ? {reasoning_effort} : {}),
     ...(provider === gateway ? {cache_prompt, reasoning_format, stream_options} : {}),
   };
+  try {
+    return await completion(provider, request, signal, onText, onReasoning);
+  } catch (error) {
+    if (error instanceof ContextOverflow && error.contextTokens) {
+      await recordLimit(model, error.contextTokens);
+      throw new ContextOverflow(model.contextTokens ?? error.contextTokens);
+    }
+    throw error;
+  }
+}
+
+async function completion(provider: Connection['provider'], request: JsonObject, signal: AbortSignal,
+  onText?: (text: string) => void, onReasoning?: (text: string) => void) {
   const response = await call(provider, 'chat/completions', signal, request);
   const calls = new ToolCallStream();
   let text = '', reason = '';
+  let started = false;
   for await (const chunk of chunks(response, signal)) {
-    if (chunk.error) throw new Incomplete('upstream');
+    if (chunk.error) {
+      const limit = contextLimit(chunk);
+      if (limit && !started) throw new ContextOverflow(limit);
+      throw new Incomplete('upstream');
+    }
     const choice = chunk.choices?.[0];
     if (!choice) continue;
     const part = choice.delta ?? choice.message;
     if (choice.finish_reason) reason = choice.finish_reason;
     if (!part) continue;
     const reasoning = part.reasoning_content ?? part.reasoning;
+    if (part.content || part.tool_calls?.length || reasoning) started = true;
     if (typeof reasoning === 'string' && reasoning) onReasoning?.(reasoning);
     if (typeof part.content === 'string' && part.content) {
       text += part.content;
@@ -55,7 +75,7 @@ export async function infer({provider, model}: Connection, settings: Settings, m
     calls.push(choice.message ? part.tool_calls?.map((call, index) => ({index, ...call})) : part.tool_calls);
   }
   signal.throwIfAborted();
-  if (calls.size && extra.tools && isToolCapableFinish(reason, true)) return {text, calls: calls.finish()};
+  if (calls.size && request.tools && isToolCapableFinish(reason, true)) return {text, calls: calls.finish()};
   const finish = mapUpstreamFinishReason(reason);
   if (finish !== 'stop') throw new Incomplete(finish);
   if (calls.size || !text.trim()) throw new Incomplete('empty');

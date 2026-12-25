@@ -12,7 +12,9 @@
 
 浏览器在 IndexedDB 单独保存服务和明文密钥。会话只存本地模型引用。浏览器将密钥作为 Bearer 凭据发往相应服务。服务需允许跨域访问。更改地址会清空密钥和模型列表。
 
-正文、摘要、候选和角色卡使用 `POST /chat/completions`。图片使用 `POST /images/generations`。候选与角色卡需要 JSON Schema 支持。上下文容量缺失时使用 32,768 tokens。
+正文、摘要、候选和角色卡使用 `POST /chat/completions`。图片使用 `POST /images/generations`。候选与角色卡需要 JSON Schema 支持。
+
+模型目录缺少上下文容量时，酒馆先按 32,768 tokens 估算。服务明确返回容量上限时，酒馆按模型缓存该上限 1 小时。有目录容量时取较小值。正文或候选在输出前超限时，酒馆压缩已确认历史后重试一次。
 
 ## 服务端模型契约
 

@@ -1,6 +1,8 @@
 import { AI_ORIGIN } from '@hasbai/ai';
 import { DEFAULT_SETTINGS, type ModelOption } from '../../shared/types';
-import { read } from './database';
+import { contextLimit, explicitContextLimit, SummaryRetry } from '../../shared/context';
+import { boundedBody } from '../../shared/http';
+import { commit, read } from './database';
 
 export type Model = { id: string; name: string; contextTokens: number | null };
 export type Provider = {
@@ -30,10 +32,35 @@ export function options(items: Provider[]): ModelOption[] {
     parameters: { topK: provider.extensions, penalties: true, thinking: true, topKMax: 1000 },
   })));
 }
+export class ContextOverflow extends SummaryRetry {
+  constructor(limit: number) {
+    super(limit);
+    this.message = '请求超过模型上下文容量';
+  }
+}
+
+async function cachedLimit(id: string) {
+  const entry = await read<{tokens: number; expires: number}>('preferences', 'limit:' + id);
+  return entry && entry.expires > Date.now() ? entry.tokens : undefined;
+}
+
+export async function recordLimit(model: Model, tokens: number) {
+  await navigator.locks.request('tavern:limit:' + model.id, async () => {
+    const cached = await cachedLimit(model.id);
+    model.contextTokens = Math.min(model.contextTokens ?? tokens, cached ?? tokens, tokens);
+    if (cached === model.contextTokens) return;
+    await commit(['preferences', 'limit:' + model.id, {tokens: model.contextTokens, expires: Date.now() + 3600000}]);
+  });
+}
+
 export async function connection(id: string) {
   for (const provider of await providers()) {
     const model = provider.models.find(m => m.id === id);
-    if (model) return {provider, model};
+    if (model) {
+      const limit = await cachedLimit(id);
+      const contextTokens = limit ? Math.min(limit, model.contextTokens ?? limit) : model.contextTokens;
+      return {provider, model: {...model, contextTokens}};
+    }
   }
   throw Error('此模型已移除，请在会话设置中重新选择模型');
 }
@@ -61,6 +88,16 @@ export async function call(provider: Provider, path: 'models'|'chat/completions'
     throw Error('无法连接模型服务，请检查网络、API 地址和跨域设置');
   }
   if (!response.ok) {
+    if (path === 'chat/completions' && [400, 413, 422].includes(response.status)) {
+      const bytes = await boundedBody(response, 65536).catch(() => undefined);
+      signal.throwIfAborted();
+      if (bytes) {
+        const text = new TextDecoder().decode(bytes);
+        let limit: number | undefined;
+        try { limit = contextLimit(JSON.parse(text)); } catch { limit = explicitContextLimit(text); }
+        if (limit) throw new ContextOverflow(limit);
+      }
+    }
     await response.body?.cancel();
     if (provider === gateway) throw Error(unavailable);
     if ([401,403].includes(response.status)) throw Error('模型服务拒绝访问，请检查 API Key');

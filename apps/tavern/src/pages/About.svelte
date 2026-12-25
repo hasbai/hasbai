@@ -64,7 +64,7 @@
      {/if}
     {/if}
    </ol>
-   {#if stage==='summary'}<p class="muted">容量取自模型目录，未提供时默认按 32,768 tokens 兜底；超限或手动 /compress 时压缩已确认历史，原文与导出不变。</p>{/if}
+   {#if stage==='summary'}<p class="muted">模型目录缺少容量时先按 32,768 tokens 估算。服务返回明确上限后，酒馆会修正容量，压缩历史后重试。也可用 /compress 手动压缩，原文仍可导出。</p>{/if}
    {#if stage==='director'}<p class="muted">生成候选时可以直接发送下一条消息。酒馆会跳过候选，保留已完成的正文与状态。</p>{/if}
 
   </div>

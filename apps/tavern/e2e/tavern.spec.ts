@@ -700,3 +700,53 @@ test('standard provider compresses history for the complete candidate request', 
   await expect(page.locator('.candidate-button')).toHaveCount(3);
   expect(stages).toEqual(['body','summary','director']);
 });
+
+test('manual model learns the upstream limit and retries only after compression', async ({page}) => {
+  const endpoint = 'https://manual.test/v1';
+  const stages: string[] = [];
+  await page.route(endpoint + '/chat/completions', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.model).toBe('manual');
+    if (!stages.length) {
+      stages.push('rejected');
+      expect(body.messages.at(-2).content).toMatch(/雨很大|海风/);
+      await route.fulfill({status:400, json:{error:{message:'Maximum context length is 4096 tokens.'}}});
+      return;
+    }
+    let content: string;
+    if (body.messages.at(-1).content === DEFAULT_PROMPTS.summaryTask) {
+      stages.push('summary');
+      content = '岚在旅店。';
+    } else {
+      expect(body.messages[0].content).toContain('岚在旅店。');
+      if (body.response_format) {
+        stages.push('director');
+        content = JSON.stringify({choices:['坐下','喝茶','看地图']});
+      } else {
+        stages.push('retry');
+        expect(body.messages.at(-1).content).toContain('有空房吗');
+        content = '岚取下柜台上的钥匙。';
+      }
+    }
+    await route.fulfill({json:{choices:[{message:{content},finish_reason:'stop'}]}});
+  });
+  await page.goto('/#settings');
+  await page.getByRole('button',{name:'添加服务'}).click();
+  await page.getByLabel('API 地址').fill(endpoint);
+  await page.getByLabel('模型 ID',{exact:true}).fill('manual');
+  await page.getByRole('button',{name:'保存服务'}).click();
+  await page.getByRole('button',{name:'保存设置'}).click();
+  await expect(page.getByRole('status')).toHaveText('已保存');
+  await nav(page,'角色库');
+  await page.getByLabel('导入角色卡',{exact:true}).setInputFiles({name:'card.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+  await startConversation(page);
+  const input = page.getByLabel('发送消息',{exact:true});
+  await input.fill('有空房吗？');
+  await input.press('Enter');
+  await expect(page.locator('.candidate-button')).toHaveCount(3);
+  expect(stages).toEqual(['rejected','summary','retry','director']);
+  await page.reload();
+  await page.locator('.conversation-list button').filter({hasText:'岚'}).first().click();
+  await page.getByRole('button',{name:'上下文占用',exact:true}).click();
+  await expect(page.locator('.context-details')).toContainText('/ 4,096 tokens');
+});

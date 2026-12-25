@@ -1,7 +1,7 @@
 {
   "e2e/__screenshots__/linux-ci/desktop/about-context.png": "7959d558a03463ce73a74fcb2718d501d96514493ef06545827036f00b588f35",
   "e2e/__screenshots__/linux-ci/desktop/about-dark.png": "5f1c7afd596a719d3a6e09c9c4c49efcded156b8eb6cb118c42bf5a9aee3edb4",
-  "e2e/__screenshots__/linux-ci/desktop/about-summary.png": "65e38ba6f14feb96eb4c1475c7425de6133f6cc0616ed75d95676cfe2d7c3a30",
+  "e2e/__screenshots__/linux-ci/desktop/about-summary.png": "0091455228dd457fc67f33c1bed9f0a2b8f896e71f5265f58ede84d6b2b13a04",
   "e2e/__screenshots__/linux-ci/desktop/about-tools.png": "fbaba64c4af7d228801b6ee918d95ea74d469f1d3a64cbdacd7e1b899f1a3e73",
   "e2e/__screenshots__/linux-ci/desktop/about.png": "1d1ca05e2047743e85dc3e64d596fb9cd8d53bda82a95135701c14e5c05a7b13",
   "e2e/__screenshots__/linux-ci/desktop/character-avatar-error.png": "cef8bfdc25e2e5ffb89f83cbf9ecc059b01c2408aa428786128064792befe07d",
@@ -84,7 +84,7 @@
   "e2e/__screenshots__/linux-ci/desktop/worldbooks.png": "c321004b54a62cc0fb3cb5fc370356a0226f2d338df9b2ac1b32518fd42934d6",
   "e2e/__screenshots__/linux-ci/iphone/about-context.png": "f2d78d71667127a951b9259899740e5ed797941e6f913ec8f595243be7e6b56b",
   "e2e/__screenshots__/linux-ci/iphone/about-dark.png": "b45b664cf0ffb6f1c3b9328b3f601627eee96f28696a09e1a9156f5889e96c1b",
-  "e2e/__screenshots__/linux-ci/iphone/about-summary.png": "a7d2d4027a434db52aed68e43f9cb39ad79ea04241e083a92eb2cd357d1ddaa6",
+  "e2e/__screenshots__/linux-ci/iphone/about-summary.png": "ccce5c0708403f40a98cb9780193440ff589a223c5fc78a85a41efec217b936e",
   "e2e/__screenshots__/linux-ci/iphone/about-tools.png": "8e31188bced61428a85357497e99c4653de2753cf6667af5a4093d51e3d6f024",
   "e2e/__screenshots__/linux-ci/iphone/about.png": "9030c6bafd57e6f14bf8c7c0a7b54d1108299b65360804e61d839475c6fa4e9e",
   "e2e/__screenshots__/linux-ci/iphone/character-avatar-error.png": "51fd48c88fa04b12c908852f49051cce9509c06e76c37fb506c44d2d3bea3fa3",

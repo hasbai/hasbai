@@ -6,7 +6,7 @@ import { draftProblems, recallRequested } from '../../shared/narrative';
 import type { PromptMessage } from '../../shared/prompt';
 import type { AgentActivity, Book, StreamEvent } from '../../shared/types';
 import { Incomplete, infer } from './inference';
-import { connection } from './providers';
+import { connection, ContextOverflow } from './providers';
 import { checkRevision, context, exclusive, message, persist, state, truncate, usage, type Thread } from './sessions';
 
 type Input = {revision?: number; requestId: string; content: string; messageId?: string; regenerate?: boolean};
@@ -79,6 +79,29 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
       emit({type: 'activity', activity: item});
     };
     const {conversation, texts, books} = await context(thread, directorSignal, user, selected);
+    thread.summary = conversation.summary;
+    async function inferTurn(tail: PromptMessage[], request: (messages: PromptMessage[]) => ReturnType<typeof infer>) {
+      async function fit() {
+        const prompt = await conversation.fit(conversation.options, tail);
+        directorSignal.throwIfAborted();
+        if (conversation.summary !== thread.summary) {
+          thread.summary = conversation.summary;
+          activity('compression','压缩上下文',{});
+        }
+        return prompt.messages;
+      }
+      const messages = await fit();
+      try {
+        return await request(messages);
+      } catch (error) {
+        if (!(error instanceof ContextOverflow) || !error.contextTokens) throw error;
+        directorSignal.throwIfAborted();
+        conversation.contextTokens = error.contextTokens;
+        // Even a prompt that fits our estimate must shrink before we retry it.
+        await conversation.compress();
+        return request(await fit());
+      }
+    }
     const embedded = parseCard(session.character).data.character_book;
     const lore = loreSearch(embedded ? [parseBook(embedded), ...books] : books);
     const agent = new AgentTurn(state(thread), conversation.history, user, lore.read);
@@ -94,14 +117,11 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
         for (let step = 0; ; step++) {
           if (step >= 12) throw Error('工具调用次数过多');
           emit({type:'progress', target:'body', messageId, phase:'prefill'});
-          const prompt = await conversation.fit(conversation.options, suffix);
-          if (thread.summary?.fingerprint !== conversation.summary?.fingerprint) activity('compression','压缩上下文',{});
-          thread.summary = conversation.summary;
-          const result = await infer(selected, session.settings, prompt.messages, bodySignal, tools, text => {
+          const result = await inferTurn(suffix, messages => infer(selected, session.settings, messages, bodySignal, tools, text => {
             if (!reply.content) emit({type:'progress', target:'body', messageId, phase:'generation'});
             reply.content += text;
             emit({type:'delta', text});
-          }, text => emit({type:'progress', target:'body', messageId, phase:'reasoning', text}));
+          }, text => emit({type:'progress', target:'body', messageId, phase:'reasoning', text})));
           if (!result.calls.length) {
             finalRound = result.text;
             break;
@@ -130,16 +150,10 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
         emit({type:'progress', target:'director', messageId, phase:'prefill'});
         try {
           const tail: PromptMessage[] = [...suffix, {role:'assistant',content:finalRound}, directorTask(agent.state,texts.director)];
-          const {messages} = await conversation.fit(conversation.options, tail);
-          directorSignal.throwIfAborted();
-          if (conversation.summary !== thread.summary) {
-            thread.summary = conversation.summary;
-            activity('compression','压缩上下文',{});
-          }
-          const result = await infer(selected, session.settings, messages, directorSignal, {
+          const result = await inferTurn(tail, messages => infer(selected, session.settings, messages, directorSignal, {
             ...(selected.provider.tools ? {...tools,tool_choice:'none'} : {}), response_format:DIRECTOR_RESPONSE_FORMAT,
           }, () => emit({type:'progress', target:'director', messageId, phase:'generation'}),
-          text => emit({type:'progress', target:'director', messageId, phase:'reasoning', text}));
+          text => emit({type:'progress', target:'director', messageId, phase:'reasoning', text})));
           reply.candidates = directorChoices(result.text);
           activity('director','续聊候选',{result: reply.candidates});
         } catch (e) {
