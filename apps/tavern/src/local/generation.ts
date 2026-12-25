@@ -85,6 +85,7 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
     const suffix: PromptMessage[] = [];
     const tools = selected.provider.tools ? {tools: agentTools(texts)} : {};
     let prefix: PromptMessage[] = [];
+    let finalRound = '';
     bodySignal.throwIfAborted();
     await persist(thread);
     running.set(id, {id: messageId, requestId: input.requestId, abort, skip});
@@ -103,7 +104,10 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
             reply.content += text;
             emit({type:'delta', text});
           }, text => emit({type:'progress', target:'body', messageId, phase:'reasoning', text}));
-          if (!result.calls.length) break;
+          if (!result.calls.length) {
+            finalRound = result.text;
+            break;
+          }
           agent.observeOutput(reply.content);
           const results = agent.execute(result.calls, lore.search(result.calls));
           suffix.push({role:'assistant', content: result.text, tool_calls: result.calls}, ...results);
@@ -127,7 +131,7 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
         emit({type:'candidates_pending',messageId});
         emit({type:'progress', target:'director', messageId, phase:'prefill'});
         try {
-          const messages: PromptMessage[] = [...prefix, {role:'assistant',content:reply.content}, directorTask(agent.state,texts.director)];
+          const messages: PromptMessage[] = [...prefix, {role:'assistant',content:finalRound}, directorTask(agent.state,texts.director)];
           const result = await infer(selected, session.settings, messages, directorSignal, {
             ...(selected.provider.tools ? {...tools,tool_choice:'none'} : {}), response_format:DIRECTOR_RESPONSE_FORMAT,
           }, () => emit({type:'progress', target:'director', messageId, phase:'generation'}),

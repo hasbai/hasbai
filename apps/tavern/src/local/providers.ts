@@ -37,7 +37,7 @@ export async function connection(id: string) {
 export function baseUrl(value: string) {
   let url: URL;
   try { url = new URL(value.trim()); } catch { throw Error('请填写完整的 API 地址'); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const local = ['localhost', '127.0.0.1'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw Error('远程 API 地址需使用 HTTPS');
   if (url.username || url.password || url.search || url.hash) throw Error('API 地址中不能包含凭据、查询参数或锚点');
   return url.href.replace(/\/+$/, '');

@@ -28,17 +28,10 @@ async function* chunks(response: Response, signal: AbortSignal): AsyncGenerator<
 }
 export async function infer({provider, model}: Connection, settings: Settings, messages: PromptMessage[], signal: AbortSignal,
   extra: JsonObject = {}, onText?: (text: string) => void, onReasoning?: (text: string) => void) {
-  const parameters = modelInput(settings);
+  const {cache_prompt, reasoning_format, stream_options, ...sampling} = modelInput(settings);
   const request = {
-    ...(provider === gateway ? parameters : {
-      temperature: parameters.temperature, top_p: parameters.top_p,
-      frequency_penalty: parameters.frequency_penalty, presence_penalty: parameters.presence_penalty,
-      ...(settings.thinkingEnabled ? {reasoning_effort: settings.reasoningEffort} : {}),
-      ...(settings.topK && settings.topK !== DEFAULT_SETTINGS.topK ? {top_k: settings.topK} : {}),
-      ...(settings.minP ? {min_p: settings.minP} : {}),
-      ...(settings.repetitionPenalty !== 1 ? {repetition_penalty: settings.repetitionPenalty} : {}),
-    }),
-    model: model.name, stream: true, messages, ...extra,
+    ...sampling, model: model.name, stream: true, messages, ...extra,
+    ...(provider === gateway ? {cache_prompt, reasoning_format, stream_options} : {}),
   };
   const response = await call(provider, 'chat/completions', signal, request);
   const calls = new ToolCallStream();

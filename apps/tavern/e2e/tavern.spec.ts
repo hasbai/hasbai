@@ -598,8 +598,22 @@ test('local provider configuration', async ({page, context}) => {
     expect(request.headers().authorization).toBe('Bearer test-value');
     const payload = request.postDataJSON();
     expect(payload.model).toBe('demo');
+    expect(payload.top_k).toBe(20);
+    expect(payload.reasoning_effort).toBe('none');
+    expect(payload.chat_template_kwargs.enable_thinking).toBe(false);
     expect(payload.messages[0].content).toContain(raw.data.description);
     calls++;
+    if (calls === 1) {
+      const tool = {index:0, id:'search', type:'function', function:{name:'search_memory', arguments:JSON.stringify({query:'地图'})}};
+      const chunk = {choices:[{delta:{content:'岚打开抽屉。',tool_calls:[tool]},finish_reason:'tool_calls'}]};
+      await route.fulfill({contentType:'text/event-stream', body:'data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n'});
+      return;
+    }
+    if (payload.response_format) {
+      expect(payload.messages.slice(-4, -1)).toMatchObject([
+        {role:'assistant',content:'岚打开抽屉。'}, {role:'tool',tool_call_id:'search'}, {role:'assistant',content:'岚递来一张地图。'},
+      ]);
+    }
     const content = payload.response_format ? JSON.stringify({choices:['打开窗户','喝一口热茶','拿起地图']}) : '岚递来一张地图。';
     const chunk = {choices:[{delta:{content}, finish_reason:'stop'}]};
     await route.fulfill({contentType:'text/event-stream', body:'data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n'});
@@ -624,7 +638,7 @@ test('local provider configuration', async ({page, context}) => {
   await input.fill('有地图吗？');
   await input.press('Enter');
   await expect(page.locator('.candidate-button')).toHaveCount(3);
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
   const download = page.waitForEvent('download');
   await page.getByRole('button',{name:'导出对话'}).click();
   const transcript = readFileSync(await (await download).path(), 'utf8');
@@ -633,7 +647,7 @@ test('local provider configuration', async ({page, context}) => {
   await context.setOffline(true);
   await page.reload();
   await page.locator('.conversation-list button').filter({hasText:'岚'}).first().click();
-  await expect(page.getByText('岚递来一张地图。',{exact:true})).toBeVisible();
+  await expect(page.getByText('岚打开抽屉。岚递来一张地图。',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'删除会话'}).click();
   await page.getByRole('button',{name:'确认'}).click();
   await expect(page.locator('.conversation-list button').filter({hasText:'岚'})).toHaveCount(0);
