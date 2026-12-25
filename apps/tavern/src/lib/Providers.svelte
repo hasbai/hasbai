@@ -22,7 +22,7 @@
     error = '';
     manual = '';
     draft = item ? $state.snapshot(item) : {
-      id: crypto.randomUUID(), name: '', url: '', key: '', models: [], imageModel: '', tools: true, director: true,
+      id: crypto.randomUUID(), name: '', url: '', key: '', models: [], imageModel: '', extensions: false, tools: true, director: true,
     };
     loading = false;
     selected = draft.models.find(m => m.id === current)?.id ?? draft.models[0]?.id ?? '';
@@ -32,6 +32,7 @@
     if (!draft) return;
     draft.key = '';
     draft.models = [];
+    draft.extensions = false;
     selected = '';
   }
   async function discover() {
@@ -127,7 +128,9 @@
         <div class="provider-row">
           <label><input type="checkbox" bind:checked={draft.tools}/> 启用工具调用</label>
           <label><input type="checkbox" bind:checked={draft.director}/> 生成续聊候选</label>
+          <label><input type="checkbox" bind:checked={draft.extensions}/> 扩展采样参数</label>
         </div>
+        <p class="muted">服务支持 Top K、Min P、重复惩罚和思考模板时，可开启扩展采样参数。</p>
         <p class="muted">密钥以明文保存在本机。保存服务后，点击「保存设置」应用到新会话。</p>
       </form>
     {/if}

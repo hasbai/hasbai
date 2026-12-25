@@ -626,6 +626,7 @@ test('local provider configuration', async ({page, context}) => {
   await page.getByLabel('API Key').fill('test-value');
   await page.getByRole('button',{name:'获取模型'}).click();
   await expect(page.getByLabel('选择服务模型')).toHaveText('demo');
+  await page.getByLabel('扩展采样参数',{exact:true}).check();
   await page.locator('#provider-name').focus();
   await shot(page,'provider.png');
   await page.getByRole('button',{name:'保存服务'}).click();
@@ -652,4 +653,50 @@ test('local provider configuration', async ({page, context}) => {
   await page.getByRole('button',{name:'确认'}).click();
   await expect(page.locator('.conversation-list button').filter({hasText:'岚'})).toHaveCount(0);
   expect(serverRequests).toEqual([]);
+});
+
+test('standard provider compresses history for the complete candidate request', async ({page}) => {
+  const endpoint = 'https://standard.test/v1';
+  const opening = '山'.repeat(1550);
+  const reply = '水'.repeat(1450);
+  const stages: string[] = [];
+  await page.route(endpoint + '/models', route => route.fulfill({json:{data:[{id:'strict',context_length:4096}]}}));
+  await page.route(endpoint + '/chat/completions', async route => {
+    const body = route.request().postDataJSON();
+    for (const key of ['min_p','repetition_penalty','chat_template_kwargs','top_k','reasoning_effort']) {
+      expect(body).not.toHaveProperty(key);
+    }
+    let content = reply;
+    if (body.response_format) {
+      stages.push('director');
+      expect(body.messages[0].content).toContain('在山中');
+      expect(body.messages.at(-2).content).toBe(reply);
+      content = JSON.stringify({choices:['休息','继续','返回']});
+    } else if (body.messages.at(-1).content === DEFAULT_PROMPTS.summaryTask) {
+      stages.push('summary');
+      expect(body.messages[0].content).toBe(opening);
+      content = '在山中';
+    } else {
+      stages.push('body');
+      expect(body.messages.at(-2).content).toBe(opening);
+    }
+    await route.fulfill({json:{choices:[{message:{content},finish_reason:'stop'}]}});
+  });
+  await page.goto('/#settings');
+  await page.getByRole('button',{name:'添加服务'}).click();
+  await page.getByLabel('API 地址').fill(endpoint);
+  await page.getByRole('button',{name:'获取模型'}).click();
+  await expect(page.getByLabel('选择服务模型')).toHaveText('strict');
+  await page.getByRole('button',{name:'保存服务'}).click();
+  await page.getByRole('button',{name:'保存设置'}).click();
+  await expect(page.getByRole('status')).toHaveText('已保存');
+  await nav(page,'角色库');
+  const card = {name:'岚', first_mes:opening, alternate_greetings:[opening]};
+  await page.getByLabel('导入角色卡',{exact:true}).setInputFiles({name:'card.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(card))});
+  await startConversation(page);
+  const input = page.getByLabel('发送消息',{exact:true});
+  await input.fill('接下来呢？');
+  await input.press('Enter');
+  await expect(page.locator('.candidate-button')).toHaveCount(3);
+  expect(stages).toEqual(['body','summary','director']);
 });

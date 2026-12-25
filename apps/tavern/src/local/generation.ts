@@ -78,13 +78,12 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
       thread.activities.push(item);
       emit({type: 'activity', activity: item});
     };
-    const {conversation, texts, books} = await context(thread, bodySignal, user, selected);
+    const {conversation, texts, books} = await context(thread, directorSignal, user, selected);
     const embedded = parseCard(session.character).data.character_book;
     const lore = loreSearch(embedded ? [parseBook(embedded), ...books] : books);
     const agent = new AgentTurn(state(thread), conversation.history, user, lore.read);
     const suffix: PromptMessage[] = [];
     const tools = selected.provider.tools ? {tools: agentTools(texts)} : {};
-    let prefix: PromptMessage[] = [];
     let finalRound = '';
     bodySignal.throwIfAborted();
     await persist(thread);
@@ -98,8 +97,7 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
           const prompt = await conversation.fit(conversation.options, suffix);
           if (thread.summary?.fingerprint !== conversation.summary?.fingerprint) activity('compression','压缩上下文',{});
           thread.summary = conversation.summary;
-          prefix = prompt.messages;
-          const result = await infer(selected, session.settings, prefix, bodySignal, tools, text => {
+          const result = await infer(selected, session.settings, prompt.messages, bodySignal, tools, text => {
             if (!reply.content) emit({type:'progress', target:'body', messageId, phase:'generation'});
             reply.content += text;
             emit({type:'delta', text});
@@ -131,7 +129,13 @@ export async function generate(id: string, input: Input, emit: Emit, signal: Abo
         emit({type:'candidates_pending',messageId});
         emit({type:'progress', target:'director', messageId, phase:'prefill'});
         try {
-          const messages: PromptMessage[] = [...prefix, {role:'assistant',content:finalRound}, directorTask(agent.state,texts.director)];
+          const tail: PromptMessage[] = [...suffix, {role:'assistant',content:finalRound}, directorTask(agent.state,texts.director)];
+          const {messages} = await conversation.fit(conversation.options, tail);
+          directorSignal.throwIfAborted();
+          if (conversation.summary !== thread.summary) {
+            thread.summary = conversation.summary;
+            activity('compression','压缩上下文',{});
+          }
           const result = await infer(selected, session.settings, messages, directorSignal, {
             ...(selected.provider.tools ? {...tools,tool_choice:'none'} : {}), response_format:DIRECTOR_RESPONSE_FORMAT,
           }, () => emit({type:'progress', target:'director', messageId, phase:'generation'}),

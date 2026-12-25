@@ -10,21 +10,24 @@ export type Provider = {
   key: string;
   models: Model[];
   imageModel: string;
+  extensions: boolean;
   tools: boolean;
   director: boolean;
 };
 export const gateway: Provider = {
   id: 'cloudflare', name: 'Cloudflare AI Gateway', url: AI_ORIGIN + '/v1', key: '',
   models: [{id: DEFAULT_SETTINGS.modelId, name: 'dynamic/rp', contextTokens: null}],
-  imageModel: '', tools: true, director: true,
+  imageModel: '', extensions: true, tools: true, director: true,
 };
 export async function providers() {
-  return [gateway, ...(await read<Provider[]>('providers', 'custom') ?? [])];
+  const custom = await read<Provider[]>('providers', 'custom') ?? [];
+  for (const provider of custom) provider.extensions ??= new URL(provider.url).hostname !== 'api.openai.com';
+  return [gateway, ...custom];
 }
 export function options(items: Provider[]): ModelOption[] {
   return items.flatMap(provider => provider.models.map(model => ({
     ...model, provider: provider.name, available: true,
-    parameters: { topK: true, penalties: true, thinking: true, topKMax: 1000 },
+    parameters: { topK: provider.extensions, penalties: true, thinking: true, topKMax: 1000 },
   })));
 }
 export async function connection(id: string) {
