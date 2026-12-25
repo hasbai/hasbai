@@ -1,26 +1,63 @@
 import type { ImageAsset } from '@hasbai/images';
-export type CharacterImageDrafts={avatar?:File|ImageAsset;portrait?:File|ImageAsset};
-import { sseData } from '../../shared/sse';
-import type { StreamEvent, Message } from '../../shared/types';
-export function createApi(token:()=>Promise<string>) {
- async function response(path:string,init:RequestInit={}) {const headers=new Headers(init.headers);headers.set('Authorization','Bearer '+await token());const r=await fetch('/api/'+path,{...init,headers});if(!r.ok){const data=await r.json().catch(()=>({})) as {message?:string};throw new Error(data.message||`请求失败 (${r.status})`);}return r;}
- async function request<T>(path:string,method='GET',value?:unknown,signal?:AbortSignal):Promise<T> {return (await response(path,{method,signal,...(value!==undefined?{headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}:{})})).json() as Promise<T>;}
- async function upload<T>(path:string,file:File):Promise<T> {if(file.size>12*1024*1024)throw new Error('文件超过 12 MB');return (await response(path,{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name)},body:file})).json() as Promise<T>;}
- async function download(path:string,filename:string) {const r=await response(path);const blob=await r.blob();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- async function imageDraft(kind:'avatar'|'portrait',prompt:string,signal:AbortSignal):Promise<ImageAsset> {return (await response(`characters/${kind}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt}),signal})).json();}
- async function saveCharacter<T>(card:unknown,id?:string,images:CharacterImageDrafts={}):Promise<T> {
-  if(!images.avatar&&!images.portrait)return request<T>(id?'characters/'+id:'characters',id?'PATCH':'POST',id?{card}:card);
-  const form=new FormData();form.set('card',JSON.stringify(card));
-  for(const kind of ['avatar','portrait'] as const){const image=images[kind];if(image instanceof File)form.set(kind,image);else if(image)form.set(kind+'ImageId',image.id);}
-  return (await response(id?'characters/'+id:'characters',{method:id?'PATCH':'POST',body:form})).json() as Promise<T>;
- }
- async function generate(id:string,value:unknown,event:(e:StreamEvent)=>void,signal:AbortSignal) {
-  const r=await response(`sessions/${id}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value),signal});
-  if(r.headers.get('Content-Type')?.includes('application/json')) {const replay=await r.json() as {message?:Message;ok?:boolean};if(replay.message)event({type:'done',message:replay.message});else if(!replay.ok)throw Error('命令响应无效');return;}
-  if(!r.body)throw new Error('生成响应为空');let done=false;
-  for await(const data of sseData(r.body,signal)){const e=JSON.parse(data) as StreamEvent;event(e);if(e.type==='done')done=true;}
-  if(!done)throw new Error('连接中断，已保存的内容可刷新恢复');
- }
- return {request,upload,download,imageDraft,saveCharacter,generate};
+import type { JsonObject, Session } from '../../shared/types';
+import type { PromptTexts } from '../../shared/prompts';
+import { list } from '../local/database';
+import { discover, downloadCard } from '../local/discovery';
+import { generate, stop } from '../local/generation';
+import { generateCard, generateImage } from '../local/inference';
+import { exportFile, install, library, saveCharacter, worldbooks } from '../local/library';
+import { settings, prompts } from '../local/preferences';
+import { providers, options } from '../local/providers';
+import { changeSession, createSession, detail, exportSession } from '../local/sessions';
+
+export type CharacterImageDrafts = {avatar?: File | ImageAsset; portrait?: File | ImageAsset};
+
+// Preserve the page contract while dispatching locally. Only inference and public discovery use fetch.
+async function route(path: string, method: string, data: JsonObject, signal: AbortSignal) {
+  const [resource, query] = path.split('?');
+  const [table, id, action] = resource.split('/');
+  switch (table) {
+    case 'settings': return settings(method === 'PUT' ? data : undefined);
+    case 'prompts': return prompts(data.texts as PromptTexts | undefined);
+    case 'models': return {models: options(await providers())};
+    case 'characters':
+      if (id === 'generate') return generateCard(await settings(), (await prompts()).texts.character, data, signal);
+      return library(id, method);
+    case 'worldbooks': return worldbooks(id, method, data);
+    case 'discover': return discover(new URLSearchParams(query));
+    case 'install': return downloadCard(String(data.source), String(data.id));
+    case 'sessions':
+      if (!id && method === 'POST') return createSession(String(data.characterId), Number(data.greeting ?? 0));
+      if (!id) return {sessions: (await list<Session>('sessions')).sort((a,b) => b.updatedAt - a.updatedAt)};
+      if (action === 'stop' || action === 'skip-candidates') return stop(id, data.generationId, data.requestId, action === 'skip-candidates');
+      if (method === 'GET') return detail(id);
+      return changeSession(id, action, method, data);
+    default: throw Error('未知操作');
+  }
 }
-export type Api=ReturnType<typeof createApi>;
+export function createApi() {
+  return {
+    async request<T>(path: string, method = 'GET', value?: unknown, signal = new AbortController().signal) {
+      const data = value === undefined ? {} : JSON.parse(JSON.stringify(value));
+      return await route(path, method, data, signal) as T;
+    },
+    async saveCharacter<T>(raw: unknown, id?: string, images?: CharacterImageDrafts) {
+      return await saveCharacter(JSON.parse(JSON.stringify(raw)), id, images) as T;
+    },
+    async upload<T>(_path: string, file: File) { return await install(file) as T; },
+    async imageDraft(kind: 'avatar'|'portrait', prompt: string, signal: AbortSignal): Promise<File | ImageAsset> {
+      return generateImage(await settings(), kind, prompt, signal);
+    },
+    generate,
+    async download(path: string, filename: string) {
+      const [table, id] = path.split('/');
+      const blob = table === 'sessions' ? await exportSession(id) : await exportFile(table as 'worldbooks'|'characters', id, path.endsWith('?original=true'));
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+  };
+}
+export type Api = ReturnType<typeof createApi>;

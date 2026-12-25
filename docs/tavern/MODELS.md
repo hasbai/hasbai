@@ -1,6 +1,20 @@
 # Tavern 模型参数与独立 Director
 
-对话模型目录经 `AI_SERVICE` 读取 [统一 AI Worker](../ai/README.md)（含发现的 Provider 模型与已部署动态路由，默认 `dynamic/rp`）。模型与路由由 AI Worker 校验并管理凭据。实现入口为 `apps/tavern/shared/settings.ts`、`worker/director.ts`、`worker/inference.ts` 与 `worker/gateway.ts`。证据与差异见 [PROGRESS](PROGRESS.md)。
+## 网页模型配置
+
+内置 Cloudflare AI Gateway 使用 `https://ai.hasbai.xyz/v1` 的 `dynamic/rp` 路由。该路由暂不可用。自定义服务支持 OpenAI 兼容接口。
+
+1. 进入「设置 → 添加服务」。填写 API 根地址和可选的 API Key。远程服务使用 HTTPS。本机回环地址可使用 HTTP。
+2. 点击「获取模型」读取 `GET /models`，或手填模型 ID。需要生图时，填写支持 Base64 输出的图片模型 ID。可按服务关闭工具调用和续聊候选。
+3. 点击「保存服务」，选择对话模型并点击「保存设置」。已有会话从「会话设置」切换模型。
+
+浏览器在 IndexedDB 单独保存服务和明文密钥。会话只存本地模型引用。浏览器将密钥作为 Bearer 凭据发往相应服务。服务需允许跨域访问。更改地址会清空密钥和模型列表。
+
+正文、摘要、候选和角色卡使用 `POST /chat/completions`。图片使用 `POST /images/generations`。候选与角色卡需要 JSON Schema 支持。上下文容量缺失时使用 32,768 tokens。
+
+## 服务端模型契约
+
+以下约定适用于 Telegram 和旧版 API。对话模型目录经 `AI_SERVICE` 读取 [统一 AI Worker](../ai/README.md)（含发现的 Provider 模型与已部署动态路由，默认 `dynamic/rp`）。模型与路由由 AI Worker 校验并管理凭据。实现入口为 `apps/tavern/shared/settings.ts`、`worker/director.ts`、`worker/inference.ts` 与 `worker/gateway.ts`。证据与差异见 [PROGRESS](PROGRESS.md)。
 
 ## 角色卡生成
 

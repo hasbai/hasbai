@@ -1,7 +1,7 @@
 <script lang="ts">
  import Avatar from '../lib/Avatar.svelte';
  import AppearanceSettings from '../lib/AppearanceSettings.svelte';
- import { characterImageUrl } from '../../shared/character-images';
+ import { useImage } from '../local/media.svelte';
  import { messageActivities } from '../../shared/activity-order';
  import LoadingPlaceholder from "../lib/LoadingPlaceholder.svelte";
  import { MediaQuery } from "svelte/reactivity";
@@ -45,7 +45,8 @@
  let backgroundFailed=$state('');
  let backgroundRefresh=$state(false);
  let sessions=$state<Session[]>([]),active=$state<Session>(),messages=$state<Message[]>([]),loading=$state(true),error=$state(''),busy=$state(false),generating=$state(false),mobileList=$state(true),config=$state(false),configDraft=$state<Session>(),books=$state<Worldbook[]>([]),edit=$state(false),editMessage=$state<Message>(),editText=$state(''),deleteOpen=$state(false);let abort:AbortController|undefined;let log=$state<HTMLDivElement>();let alive=true;let revision:number|undefined;let selectionVersion=0;let generationId='';let composing=false;let poll:ReturnType<typeof setTimeout>|undefined;
- const portraitUrl=$derived(active?.portraitImageId?characterImageUrl(active.portraitImageId,'portrait'):'');
+ const portrait=useImage(() => active?.portraitImageId, 'portrait');
+ const portraitUrl=$derived(portrait.url);
  onMount(()=>{void load();});onDestroy(()=>{alive=false;selectionVersion++;abort?.abort();if(poll)clearTimeout(poll);if(copyTimer)clearTimeout(copyTimer);});
  async function load(){loading=true;error='';try{sessions=(await api.request<{sessions:Session[]}>('sessions')).sessions;if(initialId)await select(initialId);}catch(e){error=(e as Error).message;}finally{loading=false;}}
  function pollGeneration(id:string,version:number){
@@ -122,7 +123,7 @@
    if(!candidate)text='';
    messages.push({id:requestId,role:'user',content:content.trim(),status:'pending',ordinal:(last?.ordinal??-1)+1,requestId,createdAt:Date.now()});
   }
-  try{await api.generate(sessionId,{requestId,content,regenerate,...(target?{messageId:target.id}:{})},e=>{
+  try{await api.generate(sessionId,{revision,requestId,content,regenerate,...(target?{messageId:target.id}:{})},e=>{
    if(!alive||active?.id!==sessionId)return;
    if(e.type==='start'){
     pending=e.messageId;generationId=pending;active.generationId=pending;
@@ -151,7 +152,7 @@
    if(e.type==='error')error=e.message;
    if(e.type==='done'&&e.message.id===pending){
     messages[messages.length-1]=e.message;
-    if(e.message.finishReason)error='';
+    if(e.message.status==='completed'||error===generationNotice(e.message.finishReason))error='';
     completed=e.message.status==='completed'&&e.message.finishReason==='stop';
     if(completed&&aligned&&e.updatedAt!==undefined&&e.revision!==undefined){
      revision=e.revision;active.updatedAt=e.updatedAt;
@@ -184,10 +185,10 @@
   }catch(e){if(alive&&active?.id===id&&requestId===sendingId)error=(e as Error).message;}
  }
  async function openConfig(){if(!active)return;busy=true;error='';try{const [b,m,p]=await Promise.all([api.request<{worldbooks:Worldbook[]}>('worldbooks'),api.request<{models:ModelOption[]}>('models'),api.request<{texts:{systemTemplate:string}}>('prompts')]);books=b.worldbooks;models=m.models;systemTemplate=p.texts.systemTemplate;configDraft=structuredClone($state.snapshot(active));config=true;}catch(e){error=(e as Error).message;}finally{busy=false;}}
- async function saveConfig(){if(!active||!configDraft)return;busy=true;error='';try{const updated=await api.request<Session>('sessions/'+active.id,'PATCH',{title:configDraft.title,settings:configDraft.settings,bookIds:configDraft.bookIds});active={...active,...updated,avatarImageId:updated.avatarImageId??active.avatarImageId,portraitImageId:updated.portraitImageId??active.portraitImageId};config=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
- async function saveEdit(){if(!active||!editMessage)return;busy=true;error='';try{await api.request('sessions/'+active.id+'/messages','PATCH',{messageId:editMessage.id,content:editText});edit=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
- async function removeMessage(){if(!active||!deleteMessage)return;busy=true;error='';try{await api.request('sessions/'+active.id+'/messages','DELETE',{messageId:deleteMessage.id});deleteMessage=undefined;messageDeleteOpen=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
- async function remove(){if(!active)return;busy=true;error='';try{await api.request('sessions/'+active.id,'DELETE');sessions=sessions.filter(s=>s.id!==active!.id);active=undefined;messages=[];deleteOpen=false;mobileList=true;}catch(e){error=(e as Error).message;}finally{busy=false;}}
+ async function saveConfig(){if(!active||!configDraft)return;busy=true;error='';try{const updated=await api.request<Session>('sessions/'+active.id,'PATCH',{revision,title:configDraft.title,settings:configDraft.settings,bookIds:configDraft.bookIds});sessions=sessions.map(s=>s.id===updated.id?updated:s);active={...active,...updated,avatarImageId:updated.avatarImageId??active.avatarImageId,portraitImageId:updated.portraitImageId??active.portraitImageId};config=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
+ async function saveEdit(){if(!active||!editMessage)return;busy=true;error='';try{await api.request('sessions/'+active.id+'/messages','PATCH',{revision,messageId:editMessage.id,content:editText});edit=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
+ async function removeMessage(){if(!active||!deleteMessage)return;busy=true;error='';try{await api.request('sessions/'+active.id+'/messages','DELETE',{revision,messageId:deleteMessage.id});deleteMessage=undefined;messageDeleteOpen=false;await select(active.id);}catch(e){error=(e as Error).message;}finally{busy=false;}}
+ async function remove(){if(!active)return;busy=true;error='';try{await api.request('sessions/'+active.id,'DELETE',{revision});sessions=sessions.filter(s=>s.id!==active!.id);active=undefined;messages=[];deleteOpen=false;mobileList=true;}catch(e){error=(e as Error).message;}finally{busy=false;}}
  function toggleBook(id:string,checked:boolean){if(configDraft)configDraft.bookIds=checked?[...configDraft.bookIds,id]:configDraft.bookIds.filter(i=>i!==id);}
  trackLoading(()=>loading||busy&&!backgroundRefresh&&!commandRunning);
 </script>

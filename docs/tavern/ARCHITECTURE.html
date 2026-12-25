@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tavern · 模型调用与上下文架构</title>
+<title>Tavern · 服务端模型调用与上下文架构</title>
 <style>
 :root{color-scheme:light;--bg:#f4f4f2;--panel:#fff;--ink:#22252a;--muted:#667078;--line:#dde1df;--wash:#f4f6f5;--accent:#30694f;--accent-soft:#e8f1eb;--pending:#9b6b2c;--pending-soft:#fbf1e2;--blue:#547895;--blue-soft:#edf2f6;--shadow:0 8px 28px #17271b05;--purple:#80709a}
 :root[data-theme=dark]{color-scheme:dark;--bg:#151918;--panel:#1c2220;--ink:#e7ece8;--muted:#a1afa7;--line:#35413b;--wash:#242d28;--accent:#9ec9ad;--accent-soft:#273f31;--pending:#dfb779;--pending-soft:#3e3324;--blue:#acc9dd;--blue-soft:#28343e;--shadow:none;--purple:#b2a0cf}
@@ -10,7 +10,7 @@
 </style>
 </head>
 <body><main>
-<header class="top"><div><div class="eyebrow">HASBAI / TAVERN ARCHITECTURE</div><h1>独立 Director，继续故事</h1><p class="sub">正文前缀复用 · 超限压缩 · JWT 身份 · Gateway 日志</p></div><button class="theme" id="theme" aria-label="切换深浅主题">切换主题</button></header>
+<header class="top"><div><div class="eyebrow">HASBAI / TAVERN ARCHITECTURE</div><h1>服务端对话与 Director</h1><p class="sub">正文前缀复用 · 超限压缩 · JWT 身份 · Gateway 日志</p></div><button class="theme" id="theme" aria-label="切换深浅主题">切换主题</button></header>
 <div class="tags"><span class="badge">app · tavern</span><span class="badge">task · roleplay</span><span class="badge pending">当前实现 · 验收证据见状态文档</span></div>
 <nav role="tablist" aria-label="架构视图"><button id="tab-overview" role="tab" aria-controls="overview" aria-selected="true">调用全景</button><button id="tab-stream" role="tab" aria-controls="stream" aria-selected="false">单次生成</button><button id="tab-budget" role="tab" aria-controls="budget" aria-selected="false">上下文容量</button><button id="tab-identity" role="tab" aria-controls="identity" aria-selected="false">鉴权与日志</button></nav>
 <section id="overview" role="tabpanel" aria-labelledby="tab-overview">

@@ -22,7 +22,7 @@
  const systemParts=['用户系统提示词 + 角色卡 system_prompt','用户 persona','世界书 before_char','角色描述','角色性格','初始场景','世界书 after_char','示例对白','角色卡 post_history_instructions','工具使用指导','历史摘要'];
  const stagePrompts:Record<Stage,PromptKey[]>={character:['character'],body:['systemTemplate'],tools:['tools',...TOOL_PROMPT_KEYS],director:['director'],summary:['summaryTask']};
  const promptRole=(key:PromptKey)=>TOOL_PROMPT_KEYS.includes(key as typeof TOOL_PROMPT_KEYS[number])?'tools':key==='director'||key==='summaryTask'?'user':'system';
- const journey=[{icon:MessageSquare,title:'你的输入',subtitle:'浏览器 / Telegram 文本 → Worker',detail:undefined},{icon:Database,title:'会话与记忆',subtitle:'每会话 SQLite DO',detail:undefined},{icon:Layers3,title:'上下文与模型',subtitle:'Pi Agent → AI Gateway',detail:'通过 ai.hasbai.xyz 使用所选模型，默认 rp 动态路由'},{icon:Sparkles,title:'正文与下一步',subtitle:'执行记录 → 流式正文 → Director',detail:undefined}];
+ const journey=[{icon:MessageSquare,title:'你的输入',subtitle:'浏览器内组装对话',detail:undefined},{icon:Database,title:'会话与记忆',subtitle:'本机 IndexedDB',detail:undefined},{icon:Layers3,title:'上下文与模型',subtitle:'浏览器直连模型服务',detail:'默认 Cloudflare AI Gateway · dynamic/rp'},{icon:Sparkles,title:'正文与下一步',subtitle:'执行记录 → 流式正文 → Director',detail:undefined}];
  trackLoading(()=>loading||saving||personalSaving);
 </script>
 
@@ -33,7 +33,7 @@
  <section class="journey-section" aria-labelledby="journey-title">
   <div class="about-section-head"><span class="section-number">01</span><h2 id="journey-title">对话流程</h2></div>
   <ol class="journey">{#each journey as item,i}<li><span class="journey-icon"><item.icon size={21} strokeWidth={1.5} aria-hidden="true"/></span><span class="journey-order">0{i+1}</span><h3>{item.title}</h3><p title={item.detail}>{item.subtitle}</p>{#if i<3}<ArrowRight class="journey-arrow" size={18} aria-hidden="true"/>{/if}</li>{/each}</ol>
-  <div class="storage-note"><span><strong>D1</strong>角色、世界书、设置与目录</span><span><strong>R2</strong>私有原始资源</span><span><strong>DO</strong>会话、线性消息、状态与摘要</span></div>
+  <div class="storage-note"><span><strong>本机</strong>角色、世界书、设置和会话</span><span><strong>离线</strong>查看历史、编辑角色</span><span><strong>联网</strong>向所选服务发送对话上下文</span></div>
 
  </section>
 
@@ -65,7 +65,7 @@
     {/if}
    </ol>
    {#if stage==='summary'}<p class="muted">容量取自模型目录，未提供时默认按 32,768 tokens 兜底；超限或手动 /compress 时压缩已确认历史，原文与导出不变。</p>{/if}
-   {#if stage==='director'}<p class="muted">生成候选时可以直接发送下一条消息。酒馆会跳过候选，保留已完成的正文与状态。超限时压缩已确认历史，保留本轮输入、正文与候选任务。</p>{/if}
+   {#if stage==='director'}<p class="muted">生成候选时可以直接发送下一条消息。酒馆会跳过候选，保留已完成的正文与状态。</p>{/if}
 
   </div>
   <div class="prompt-editor" aria-labelledby="prompt-title">
