@@ -587,6 +587,19 @@ test('chat avatar and adjustable portrait background persist with session settin
  await expect(page.locator('.chat-character-avatar img')).toHaveCount(0);await expect(page.locator('.chat-character-avatar')).toHaveText('岚');await expect(background).toHaveCount(0);
 });
 
+test('PWA reloads online and offline when the host redirects index.html to root', async ({page, context}) => {
+  await context.route('**/index.html', route => route.fulfill({status: 307, headers: {location: '/'}}));
+  await page.goto('/#settings');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  expect(await page.evaluate(async () => (await caches.match('/'))?.redirected)).toBe(false);
+  for (const offline of [false, true]) {
+    await context.setOffline(offline);
+    const response = await page.reload();
+    expect(response?.fromServiceWorker()).toBe(true);
+    await expect(page.getByRole('button', {name: '添加服务'})).toBeVisible();
+  }
+});
+
 test('local provider configuration', async ({page, context}) => {
   const endpoint = 'https://example.test/v1';
   let calls = 0;
