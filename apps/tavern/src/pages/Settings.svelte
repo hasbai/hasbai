@@ -3,6 +3,7 @@
  import LoadingPlaceholder from "../lib/LoadingPlaceholder.svelte";
  import { trackLoading, Spinner } from "@hasbai/ui/progress";
  import { Notice } from '@hasbai/ui/notice';
+ import CloudSync from '../lib/CloudSync.svelte';
  import Providers from '../lib/Providers.svelte';
  import { onMount } from 'svelte';import { Button } from '@hasbai/ui/button';import { Input } from '@hasbai/ui/input';import { Moon,Sun,UserRound,Info,Check } from '@lucide/svelte';import { DEFAULT_SETTINGS, type Settings, type ModelOption } from '../../shared/types';import type { Api } from '../lib/api';import GenerationSettings from '../lib/GenerationSettings.svelte';
  let {api,dark=false,ontheme=()=>{}}:{api:Api;dark?:boolean;ontheme?:()=>void}=$props();let systemTemplate=$state(DEFAULT_SETTINGS.systemPrompt);let settings=$state<Settings>({...DEFAULT_SETTINGS}),models=$state<ModelOption[]>([]),loading=$state(true),busy=$state(false),error=$state(''),saved=$state(false),loaded=$state(false);
@@ -13,6 +14,7 @@
 <header class="page-head"><div><h1>对话设置</h1></div><div class="actions"><Button variant="ghost" href="#about"><Info size={18} aria-hidden="true"/>关于</Button><Button variant="outline" onclick={ontheme} aria-label={dark?'切换浅色模式':'切换深色模式'}>{#if dark}<Sun size={18}/>{:else}<Moon size={18}/>{/if}主题</Button></div></header>
 {#if error}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}{#if loading}<LoadingPlaceholder layout="form"/>{:else if loaded}
  <form class="settings-form" onsubmit={e=>{e.preventDefault();void save();}} oninput={()=>saved=false}>
+  <CloudSync disabled={busy}/>
   <Providers disabled={busy} current={settings.modelId} onupdate={(items, selected) => {
     models = items;
     if (selected) settings.modelId = selected;

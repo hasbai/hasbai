@@ -33,6 +33,13 @@
     "AUTH0_AUDIENCE": "https://financial.hasbai.xyz/api",
     "TELEGRAM_BOT_USERNAME": "saki_main_bot"
   },
+  "secrets_store_secrets": [
+    {
+      "binding": "SYNC_KEY",
+      "store_id": "be6d1afe7ef54df88c65a059080a3f1f",
+      "secret_name": "TAVERN_SYNC_KEY"
+    }
+  ],
   "kv_namespaces": [
     {
       "binding": "PROMPTS",

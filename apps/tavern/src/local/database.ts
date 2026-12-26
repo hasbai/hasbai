@@ -2,7 +2,7 @@ const tables = ['characters', 'media', 'originals', 'worldbooks', 'sessions', 'h
 type Table = typeof tables[number];
 let opening: Promise<IDBDatabase> | undefined;
 
-function open() {
+export function openDatabase() {
   return opening ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('hasbai-tavern', 1);
     request.onupgradeneeded = () => {
@@ -22,7 +22,7 @@ function open() {
 }
 
 export async function read<T>(table: Table, key: string): Promise<T | undefined> {
-  const db = await open();
+  const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const request = db.transaction(table).objectStore(table).get(key);
     request.onsuccess = () => resolve(request.result);
@@ -31,7 +31,7 @@ export async function read<T>(table: Table, key: string): Promise<T | undefined>
 }
 
 export async function list<T>(table: Table): Promise<T[]> {
-  const db = await open();
+  const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const request = db.transaction(table).objectStore(table).getAll();
     request.onsuccess = () => resolve(request.result);
@@ -48,9 +48,14 @@ export async function requireRecord<T>(table: Table, key: string) {
 // Related records (e.g. directory entry and transcript) commit or roll back together.
 export type Change = [table: Table, key: string, value?: unknown];
 export async function commit(...changes: Change[]) {
-  const db = await open();
+  const db = await openDatabase();
   return new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([...new Set(changes.map(([table]) => table))], 'readwrite');
+    const stores = new Set(changes.map(([table]) => table));
+    const edited = changes.some(([table, key]) => table === 'characters' || table === 'worldbooks' || table === 'providers'
+      || (table === 'preferences' && (key === 'settings' || key === 'prompts')));
+    if (edited) stores.add('preferences');
+    const tx = db.transaction([...stores], 'readwrite');
+    if (edited) tx.objectStore('preferences').put(crypto.randomUUID(), 'configRevision');
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error?.name === 'QuotaExceededError' ? Error('本机存储空间不足，保存失败') : tx.error);
     try {

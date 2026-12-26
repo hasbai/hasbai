@@ -69,6 +69,7 @@
         "settings",
         "page-states",
         "model-controls",
+        "cloud-sync",
         "providers",
         "progress-lifecycle",
         "model-selection",
@@ -121,6 +122,18 @@
             "search-results.png",
             "installed.png"
           ]
+        }
+      ]
+    },
+    {
+      "id": "cloud-sync",
+      "kind": "screenshot",
+      "evidence": [
+        {
+          "spec": "e2e/sync.spec.ts",
+          "test": "cloud sync restores configuration without reading or replacing conversations",
+          "projects": ["iphone", "desktop"],
+          "snapshots": ["sync.png"]
         }
       ]
     },
