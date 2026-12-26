@@ -46,6 +46,7 @@
       "source": "src/pages/Chat.svelte",
       "scenarios": [
         "chat",
+        "conversation-records",
         "stop",
         "states",
         "page-states",
@@ -122,6 +123,18 @@
             "search-results.png",
             "installed.png"
           ]
+        }
+      ]
+    },
+    {
+      "id": "conversation-records",
+      "kind": "screenshot",
+      "evidence": [
+        {
+          "spec": "e2e/sync.spec.ts",
+          "test": "archive, export and back up only the selected conversation",
+          "projects": ["iphone", "desktop"],
+          "snapshots": ["conversation-records.png", "conversation-backups.png", "archived.png"]
         }
       ]
     },

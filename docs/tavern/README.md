@@ -5,7 +5,7 @@
 ## 网页边界
 
 - 网页直接读写当前站点的 IndexedDB。会话与模型密钥按浏览器配置文件隔离。
-- 用户可登录北极小站，手动[同步配置](ARCHITECTURE.md#云同步)。网页会话不参与同步。
+- 用户可登录北极小站，手动[同步配置](ARCHITECTURE.md#云同步)。网页会话不参与配置同步。用户可单独[归档、导出或备份对话](ARCHITECTURE.md#对话记录)。
 - 浏览器直连所选模型服务。内置 Cloudflare AI Gateway 使用 `dynamic/rp`。配置见 [MODELS](MODELS.md)。
 - 角色扩展只作为数据保存。导入、导出和公开来源见 [ARCHITECTURE](ARCHITECTURE.md)。
 

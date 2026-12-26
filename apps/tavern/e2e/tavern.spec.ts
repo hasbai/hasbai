@@ -84,7 +84,7 @@ test('worldbooks settings and dark mode',async({page})=>{
 test('chat stream editing export and keyboard',async({page})=>{
  await fixture(page);await startConversation(page);await expect(page.getByText('门外传来脚步声。',{exact:false})).toBeVisible();await shot(page,'chat.png');await page.getByLabel('发送消息',{exact:true}).fill('我是从北方回来的旅人。');await page.getByLabel('发送消息',{exact:true}).press('Enter');await expect(page.getByText('岚把热茶放在桌上。',{exact:false})).toBeVisible();await expect(page.getByRole('button',{name:'会话设置'})).toBeEnabled();await page.getByRole('log',{name:'消息历史'}).evaluate(e=>e.scrollTop=e.scrollHeight);await shot(page,'chat-reply.png');
  await page.getByRole('button',{name:'会话设置'}).click();await expect(page.getByRole('dialog')).toBeVisible();if(page.viewportSize()!.width>639)await expect(page.getByLabel('会话名称')).toBeFocused();else await expect(page.getByRole('dialog')).toBeFocused();await shot(page,'chat-settings.png');await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);const editTrigger=page.getByRole('button',{name:'编辑第 2 条消息'});await editTrigger.focus();await expect(editTrigger).toBeFocused();const messageLog=page.getByRole('log',{name:'消息历史'});await messageLog.evaluate(e=>e.scrollTop=0);await expect.poll(()=>messageLog.evaluate(e=>e.scrollTop)).toBe(0);await editTrigger.click();await expect(page.getByRole('dialog')).toBeVisible();await shot(page,'chat-edit.png');await page.getByLabel('消息内容').fill('新的旅程。');await page.getByRole('button',{name:'保存并删除后续',exact:true}).click();await expect(page.getByText('新的旅程。',{exact:true})).toBeVisible();
- const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出对话'}).click();expect((await download).suggestedFilename()).toMatch(/\.jsonl$/);
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'对话记录'}).click();await page.getByRole('button',{name:'导出 JSONL'}).click();await page.keyboard.press('Escape');expect((await download).suggestedFilename()).toMatch(/\.jsonl$/);
 });
 test('telegram conversations show formatted stored dialogue instead of transport JSON',async({page})=>{
  await fixture(page,{telegram:true});await nav(page,'对话');await page.getByRole('button',{name:/港城的雨夜/}).click();await expect(page.getByText('@alice: 绷',{exact:false})).toBeVisible();await expect(page.locator('.message-text').first()).not.toContainText('"speaker"');await expect(page.locator('.message-text').first()).toHaveText('@alice: 绷\n@alice: 骇人\n@bob: deepseek v3？');await shot(page,'chat-telegram.png');
@@ -654,7 +654,7 @@ test('local provider configuration', async ({page, context}) => {
   await expect(page.locator('.candidate-button')).toHaveCount(3);
   expect(calls).toBe(3);
   const download = page.waitForEvent('download');
-  await page.getByRole('button',{name:'导出对话'}).click();
+  await page.getByRole('button',{name:'对话记录'}).click();await page.getByRole('button',{name:'导出 JSONL'}).click();await page.keyboard.press('Escape');
   const transcript = readFileSync(await (await download).path(), 'utf8');
   expect(transcript).toContain('岚递来一张地图。');
   expect(transcript).not.toContain('test-value');

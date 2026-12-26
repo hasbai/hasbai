@@ -51,7 +51,7 @@ export function createApi() {
     generate,
     async download(path: string, filename: string) {
       const [table, id] = path.split('/');
-      const blob = table === 'sessions' ? await exportSession(id) : await exportFile(table as 'worldbooks'|'characters', id, path.endsWith('?original=true'));
+      const blob = table === 'sessions' ? await exportSession(id, path.endsWith('?format=txt')) : await exportFile(table as 'worldbooks'|'characters', id, path.endsWith('?original=true'));
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = filename;

@@ -1,4 +1,5 @@
 <script lang="ts">
+ import ConversationRecords from '../lib/ConversationRecords.svelte';
  import Avatar from '../lib/Avatar.svelte';
  import AppearanceSettings from '../lib/AppearanceSettings.svelte';
  import { useImage } from '../local/media.svelte';
@@ -9,7 +10,7 @@
  import { trackLoading } from "@hasbai/ui/progress";
  import { Notice } from '@hasbai/ui/notice';
  import { onMount, onDestroy, tick } from 'svelte';import { Button } from '@hasbai/ui/button';import * as Dialog from '@hasbai/ui/dialog';
- import { MessageCircle, ArrowUp, Copy, Check, Square, RefreshCw, Pencil, Download, Trash2, SlidersHorizontal, ChevronLeft, ArrowUpRight } from '@lucide/svelte';
+ import { MessageCircle, ArrowUp, Copy, Check, Square, RefreshCw, Pencil, Archive, Cloud, Trash2, SlidersHorizontal, ChevronLeft, ArrowUpRight } from '@lucide/svelte';
  import * as Popover from '@hasbai/ui/popover';
  import { generationNotice } from '../../shared/outcomes';
  import type { Api } from '../lib/api';import type { Message, Session, Worldbook, ModelOption } from '../../shared/types';import Confirm from '../lib/Confirm.svelte';import GenerationSettings from '../lib/GenerationSettings.svelte';
@@ -44,11 +45,26 @@
  async function copyMessage(m:Message){try{await navigator.clipboard.writeText(m.content);copied=m.id;if(copyTimer)clearTimeout(copyTimer);copyTimer=setTimeout(()=>{if(alive&&copied===m.id)copied='';},2000);}catch{error='复制失败，请重试';}}
  let backgroundFailed=$state('');
  let backgroundRefresh=$state(false);
- let sessions=$state<Session[]>([]),active=$state<Session>(),messages=$state<Message[]>([]),loading=$state(true),error=$state(''),busy=$state(false),generating=$state(false),mobileList=$state(true),config=$state(false),configDraft=$state<Session>(),books=$state<Worldbook[]>([]),edit=$state(false),editMessage=$state<Message>(),editText=$state(''),deleteOpen=$state(false);let abort:AbortController|undefined;let log=$state<HTMLDivElement>();let alive=true;let revision:number|undefined;let selectionVersion=0;let generationId='';let composing=false;let poll:ReturnType<typeof setTimeout>|undefined;
+ let sessions=$state<Session[]>([]),active=$state<Session>(),messages=$state<Message[]>([]),loading=$state(true),error=$state(''),busy=$state(false),generating=$state(false),mobileList=$state(true),config=$state(false),configDraft=$state<Session>(),books=$state<Worldbook[]>([]),edit=$state(false),editMessage=$state<Message>(),editText=$state(''),deleteOpen=$state(false);let abort:AbortController|undefined;let log=$state<HTMLDivElement>();let alive=true;let revision=$state<number>();let selectionVersion=0;let generationId='';let composing=false;let poll:ReturnType<typeof setTimeout>|undefined;
+ let records=$state<'local'|'cloud'>(), showArchive=$state(false);
+ let archivedCount=$derived(sessions.filter(s=>s.archived).length);
+ let visible=$derived(sessions.filter(s=>!!s.archived===(showArchive && archivedCount>0)));
+ async function archived(entry:Session){
+  records=undefined;
+  sessions=[entry,...sessions.filter(s=>s.id!==entry.id)];
+  showArchive=!!entry.archived;
+  await select(entry.id);
+ }
+ async function restored(entry:Session){
+  records=undefined;
+  sessions=[entry,...sessions];
+  showArchive=false;
+  if(!text)await select(entry.id);
+ }
  const portrait=useImage(() => active?.portraitImageId, 'portrait');
  const portraitUrl=$derived(portrait.url);
  onMount(()=>{void load();});onDestroy(()=>{alive=false;selectionVersion++;abort?.abort();if(poll)clearTimeout(poll);if(copyTimer)clearTimeout(copyTimer);});
- async function load(){loading=true;error='';try{sessions=(await api.request<{sessions:Session[]}>('sessions')).sessions;if(initialId)await select(initialId);}catch(e){error=(e as Error).message;}finally{loading=false;}}
+ async function load(){loading=true;error='';try{sessions=(await api.request<{sessions:Session[]}>('sessions')).sessions;if(initialId && visible.some(s=>s.id===initialId))await select(initialId);}catch(e){error=(e as Error).message;}finally{loading=false;}}
  function pollGeneration(id:string,version:number){
   poll=setTimeout(async()=>{
    if(!alive||active?.id!==id||version!==selectionVersion)return;
@@ -193,9 +209,22 @@
  trackLoading(()=>loading||busy&&!backgroundRefresh&&!commandRunning);
 </script>
 <div class="chat-workspace" class:show-list={mobileList} class:nav-collapsed={collapsed}>
- <aside id="conversation-navigation" class="conversation-list" inert={collapsed&&desktop.current}><div class="list-heading"><h1>对话 <span class="count">{sessions.length}</span></h1><Button variant="ghost" aria-label="新建对话" onclick={onlibrary}><MessageCircle size={18}/></Button></div>{#if error&&!active}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}{#if loading}<LoadingPlaceholder layout="list"/>{/if}{#each sessions as s(s.id)}<button class="conversation" aria-current={active?.id===s.id?'page':undefined} disabled={generating||busy} onclick={()=>select(s.id)}><strong>{s.title}</strong><span>{s.characterName}</span></button>{/each}{#if !loading&&!sessions.length}<div class="conversation-empty"><Button variant="outline" onclick={onlibrary}>选择角色</Button></div>{/if}</aside>
+ <aside id="conversation-navigation" class="conversation-list" inert={collapsed&&desktop.current}>
+  <div class="list-heading">
+    <h1>{showArchive && archivedCount ? '已归档' : '对话'} <span class="count">{visible.length}</span></h1>
+    <div class="record-actions">
+      <Button variant="ghost" size="icon" title="云端备份" aria-label="云端备份" disabled={loading||busy||generating} onclick={()=>records='cloud'}><Cloud size={18}/></Button>
+      <Button variant="ghost" size="icon" aria-label="新建对话" onclick={onlibrary}><MessageCircle size={18}/></Button>
+    </div>
+  </div>
+  {#if archivedCount}
+    <Button class="archive-toggle" variant={showArchive?'secondary':'ghost'} disabled={busy||generating} onclick={()=>showArchive=!showArchive}>
+      {#if showArchive}<ChevronLeft size={16}/>返回对话{:else}<Archive size={16}/>已归档（{archivedCount}）{/if}
+    </Button>
+  {/if}
+  {#if error&&!active}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}{#if loading}<LoadingPlaceholder layout="list"/>{/if}{#each visible as s(s.id)}<button class="conversation" aria-current={active?.id===s.id?'page':undefined} disabled={generating||busy} onclick={()=>select(s.id)}><strong>{s.title}</strong><span>{s.characterName}</span></button>{/each}{#if !loading&&!sessions.length}<div class="conversation-empty"><Button variant="outline" onclick={onlibrary}>选择角色</Button></div>{/if}</aside>
  <section class="chat-main" aria-label="角色对话">
-  {#if active}<header class="chat-header"><div class="chat-header-identity"><Button class="mobile-back" variant="ghost" aria-label="返回会话列表" disabled={generating} onclick={()=>mobileList=true}><ChevronLeft size={18}/></Button><span class="chat-character-avatar"><Avatar imageId={active.avatarImageId} name={active.characterName}/></span><div class="chat-header-title"><h2>{active.title}</h2>{#if active.title!==active.characterName}<span class="muted">{active.characterName}</span>{/if}</div></div><div class="chat-header-actions"><Button variant="ghost" aria-label="会话设置" disabled={generating||busy||!!active.generationId} onclick={openConfig}><SlidersHorizontal size={18}/></Button><Button variant="ghost" aria-label="导出对话" onclick={()=>api.download('sessions/'+active!.id+'/export',active!.title+'.jsonl').catch(e=>error=e.message)}><Download size={18}/></Button><Button variant="ghost" aria-label="删除会话" disabled={generating||busy||!!active.generationId} onclick={()=>deleteOpen=true}><Trash2 size={18}/></Button></div></header>
+  {#if active}<header class="chat-header"><div class="chat-header-identity"><Button class="mobile-back" variant="ghost" aria-label="返回会话列表" disabled={generating} onclick={()=>mobileList=true}><ChevronLeft size={18}/></Button><span class="chat-character-avatar"><Avatar imageId={active.avatarImageId} name={active.characterName}/></span><div class="chat-header-title"><h2>{active.title}</h2>{#if active.title!==active.characterName}<span class="muted">{active.characterName}</span>{/if}</div></div><div class="chat-header-actions"><Button variant="ghost" aria-label="会话设置" disabled={generating||busy||!!active.generationId} onclick={openConfig}><SlidersHorizontal size={18}/></Button><Button variant="ghost" title="对话记录" aria-label="对话记录" disabled={generating||busy||!!active.generationId} onclick={()=>records='local'}><Archive size={18}/></Button><Button variant="ghost" aria-label="删除会话" disabled={generating||busy||!!active.generationId} onclick={()=>deleteOpen=true}><Trash2 size={18}/></Button></div></header>
    {#if error}<Notice variant="error">{error}</Notice>{/if}
    <div class="chat-reading-area">
    {#if active.settings.characterBackground&&portraitUrl&&backgroundFailed!==portraitUrl}<img class="chat-portrait-background" src={portraitUrl} onerror={()=>backgroundFailed=portraitUrl} alt="" aria-hidden="true" style:opacity={active.settings.backgroundOpacity/100}/>{/if}
@@ -256,6 +285,16 @@
 </div>
 <Dialog.Root bind:open={config}><Dialog.Content class="session-settings-dialog"><Dialog.Header><Dialog.Title>会话设置</Dialog.Title></Dialog.Header>{#if configDraft}<div class="stack detail-body"><div class="field"><label for="session-title">会话名称</label><input id="session-title" bind:value={configDraft.title} maxlength="120"/></div><AppearanceSettings bind:settings={configDraft.settings} disabled={busy} scope="当前会话" id="session-appearance" hasPortrait={!!active?.portraitImageId}/><GenerationSettings bind:settings={configDraft.settings} {models} disabled={busy} scope="当前会话" id="session"/><section class="settings-section" aria-labelledby="session-identity-heading"><div class="section-heading"><div><h2 id="session-identity-heading">角色设定</h2></div><span class="scope-badge">当前会话</span></div><div class="field"><label for="session-name">你的名字</label><input id="session-name" bind:value={configDraft.settings.userName} maxlength="80"/></div><div class="field"><label for="session-persona">你的角色设定</label><textarea id="session-persona" bind:value={configDraft.settings.persona} rows="4" maxlength="12000"></textarea></div><div class="field"><div class="field-heading"><label for="session-system-prompt">System Prompt</label><Button type="button" variant="ghost" disabled={busy} onclick={()=>{if(configDraft)configDraft.settings.systemPrompt=systemTemplate;}}>恢复默认提示</Button></div><textarea id="session-system-prompt" bind:value={configDraft.settings.systemPrompt} rows="4"></textarea></div></section><section class="settings-section" aria-labelledby="session-books-heading"><div class="section-heading"><div><h2 id="session-books-heading">世界书</h2></div><span class="scope-badge">当前会话</span></div>{#each books as b}<label class="checkbox-row"><input type="checkbox" disabled={!b.enabled} checked={configDraft.bookIds.includes(b.id)} onchange={e=>toggleBook(b.id,e.currentTarget.checked)}/>{b.name}<span class="muted">{b.enabled?`${b.count} 条`:'已停用'}</span></label>{/each}{#if !books.length}<p class="muted">暂无可用世界书</p>{/if}</section></div>{/if}{#if error}<Notice variant="error">{error}</Notice>{/if}<Dialog.Footer><Button variant="outline" disabled={busy} onclick={()=>config=false}>取消</Button><Button disabled={busy} onclick={saveConfig}>保存</Button></Dialog.Footer></Dialog.Content></Dialog.Root>
 <Dialog.Root bind:open={edit}><Dialog.Content><Dialog.Header><Dialog.Title>编辑消息</Dialog.Title></Dialog.Header><label for="edit-message">消息内容</label><textarea id="edit-message" bind:value={editText} rows="10" maxlength="24000"></textarea>{#if error}<Notice variant="error">{error}</Notice>{/if}<Dialog.Footer><Button variant="outline" disabled={busy} onclick={()=>edit=false}>取消</Button><Button disabled={busy||!editText.trim()} onclick={saveEdit}>保存并删除后续</Button></Dialog.Footer></Dialog.Content></Dialog.Root>
-<Confirm bind:open={deleteOpen} title={`删除会话「${active?.title??''}」？`} {busy} onconfirm={remove}/>
+{#if records}
+ <ConversationRecords {api} session={records==='local'?active:undefined} {revision} count={messages.length}
+   onclose={()=>records=undefined} onarchive={archived} onrestore={restored}/>
+{/if}
+<Confirm bind:open={deleteOpen} title={`删除本机会话「${active?.title??''}」？云端备份会保留。`} {busy} onconfirm={remove}/>
 
 <Confirm bind:open={messageDeleteOpen} title="删除此消息及后续全部消息？" {busy} onconfirm={removeMessage}/>
+
+<style>
+ .record-actions {display:flex;align-items:center;gap:4px;}
+ .record-actions :global(button) {width:44px;border:0;}
+ .conversation-list :global(.archive-toggle) {width:100%;justify-content:flex-start;margin-bottom:8px;}
+</style>

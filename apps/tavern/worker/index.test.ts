@@ -34,6 +34,10 @@ it('denies missing JWT and cross-origin writes',async()=>{vi.mocked(identity).mo
 it('requires a user token and same-origin writes for configuration sync',async()=>{
  vi.mocked(identity).mockRejectedValueOnce(new AuthError(401,'请先登录'));
  expect((await call('/api/sync')).status).toBe(401);
+ vi.mocked(identity).mockRejectedValueOnce(new AuthError(401,'请先登录'));
+ expect((await call('/api/sync/backups')).status).toBe(401);
+ const deletion=new Request('https://tavern.test/api/sync/backups/fixture',{method:'DELETE',headers:{Origin:'https://evil.test'}});
+ expect((await worker.fetch(deletion,env,ctx)).status).toBe(403);
  const crossOrigin=new Request('https://tavern.test/api/sync',{method:'PUT',headers:{Origin:'https://evil.test'}});
  expect((await worker.fetch(crossOrigin,env,ctx)).status).toBe(403);
 });

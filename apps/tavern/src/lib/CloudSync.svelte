@@ -7,6 +7,7 @@
   import { Cloud, CloudUpload, CloudDownload, RefreshCw, Check } from '@lucide/svelte';
   import type { CloudVersion } from '../../shared/sync';
   import { localVersion, packConfiguration, restoreConfiguration } from '../local/sync';
+  import { cloudRequest } from './cloud';
   import Confirm from './Confirm.svelte';
 
   let {disabled}: {disabled: boolean} = $props();
@@ -34,19 +35,15 @@
   }
 
   async function request(version?: CloudVersion | null, body?: FormData) {
-    const headers = new Headers({'X-Sync-Account': encodeURIComponent(user!.sub!),
-      Authorization: 'Bearer ' + await client.getTokenSilently()});
+    const headers = new Headers();
     if (version) headers.set('If-Match', version.etag);
     else if (body) headers.set('If-None-Match', '*');
-    const response = await fetch('/api/sync', {method: body ? 'PUT' : 'GET', headers, body,
-      cache: 'no-store', redirect: 'error', credentials: 'omit', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000)])});
-    if (!response.ok) {
-      if ([409,412].includes(response.status)) cloud = undefined;
-      if (response.status === 413) throw Error('同步文件超过 96 MB');
-      const result = await response.json().catch(() => null) as {message?: string} | null;
-      throw Error(result?.message || '云同步暂时不可用，请稍后重试');
+    try {
+      return await cloudRequest(client, user!.sub!, lifetime.signal, '', {method:body ? 'PUT' : 'GET', headers, body});
+    } catch (error) {
+      if ([409,412].includes((error as {status:number}).status)) cloud = undefined;
+      throw error;
     }
-    return response;
   }
 
   async function refresh() {
