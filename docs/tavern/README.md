@@ -1,20 +1,21 @@
 # Tavern · 酒馆开发入口
 
-酒馆网页是 Svelte 5 纯前端 PWA。构建产物可独立运行。财务三表边界只适用于 Financial。
+酒馆网页是 Svelte 5 PWA。本机功能可独立运行。财务三表边界只适用于 Financial。
 
 ## 网页边界
 
 - 网页直接读写当前站点的 IndexedDB。会话与模型密钥按浏览器配置文件隔离。
+- 用户可登录北极小站，手动[同步配置](ARCHITECTURE.md#云同步)。网页会话不参与配置同步。用户可单独[归档、导出或备份对话](ARCHITECTURE.md#对话记录)。
 - 浏览器直连所选模型服务。内置 Cloudflare AI Gateway 使用 `dynamic/rp`。配置见 [MODELS](MODELS.md)。
 - 角色扩展只作为数据保存。导入、导出和公开来源见 [ARCHITECTURE](ARCHITECTURE.md)。
 
 ## 服务端兼容边界
 
-同仓 Worker 继续处理 Telegram 和旧版服务端数据。以下规则适用于该 Worker。
+同仓 Worker 处理云同步、Telegram 和旧版服务端数据。以下规则适用于该 Worker。
 
 - 登录、JWT claims、`username` 与 audience 复用 [共享 AUTHORIZATION](../AUTHORIZATION.md)。业务接口按 `sub` 隔离本人资源。`tavern.all:all` 只用于全站敏感操作。
 - 对话模型目录经 `AI_SERVICE` 读取 AI 平台，客户端只保存逻辑 ID。模型参数与候选见 [MODELS](MODELS.md)。
-- 会话全由服务端持久化，不执行角色扩展脚本。不得虚构推荐、评分、历史或候选。
+- Telegram 和旧版会话由服务端持久化，不执行角色扩展脚本。不得虚构推荐、评分、历史或候选。
 - 公开角色目录固定 revision，完成校验后原子切换。上游失败时明确报错。
 - Gateway 保存完整请求与回复，元数据仅含 `app` 和 `task`。当前证据缺口见 [PROGRESS](PROGRESS.md)。
 - 会话删除必须清空对应 DO 全部存储与 alarm 后再返回。D1 删除标记阻止复活，详见 [DO 与迁移一致性](AGENT.md#do与迁移一致性)。

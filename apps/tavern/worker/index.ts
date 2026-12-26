@@ -1,3 +1,5 @@
+import { backups } from './backups';
+import { syncConfiguration } from './sync';
 import { observeRequest } from '@hasbai/observability';
 import { identity, authenticatedUsername, AuthError } from './auth';
 import { body, boundedBody, HttpError, json } from './http';
@@ -24,6 +26,9 @@ export default {
    if(!p.startsWith('/api/'))return env.ASSETS.fetch(request);
    const user=await identity(request,env),owner=user.sub;
    if(method!=='GET' && request.headers.has('Origin') && request.headers.get('Origin')!==url.origin)throw new HttpError(403,'请求来源无效');
+   const backup=p.match(/^\/api\/sync\/backups(?:\/([^/]+))?$/);
+   if(backup)return await backups(request,env,owner,backup[1]);
+   if(p==='/api/sync')return await syncConfiguration(request,env,owner);
    if(p.startsWith('/api/messaging/')){const response=await channelApi(request,env,user,p,()=>body(request));if(response)return response;}
    if(p==='/api/models' && method==='GET')return json({models:await modelOptions(env,ctx)});
    if(p==='/api/prompts'){

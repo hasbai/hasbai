@@ -33,7 +33,7 @@
  <section class="journey-section" aria-labelledby="journey-title">
   <div class="about-section-head"><span class="section-number">01</span><h2 id="journey-title">对话流程</h2></div>
   <ol class="journey">{#each journey as item,i}<li><span class="journey-icon"><item.icon size={21} strokeWidth={1.5} aria-hidden="true"/></span><span class="journey-order">0{i+1}</span><h3>{item.title}</h3><p title={item.detail}>{item.subtitle}</p>{#if i<3}<ArrowRight class="journey-arrow" size={18} aria-hidden="true"/>{/if}</li>{/each}</ol>
-  <div class="storage-note"><span><strong>本机</strong>角色、世界书、设置和会话</span><span><strong>离线</strong>查看历史、编辑角色</span><span><strong>联网</strong>向所选服务发送对话上下文</span></div>
+  <div class="storage-note"><span><strong>本机</strong>对话可归档、导出或手动加密备份</span><span><strong>离线</strong>查看历史、编辑角色</span><span><strong>联网</strong>向所选服务发送对话上下文</span></div>
 
  </section>
 

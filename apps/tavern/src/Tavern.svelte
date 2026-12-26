@@ -12,7 +12,7 @@
  const progress=createLoadingProgress();
  let collapsed=$state(false);
  let page=$state('library'),initialId=$state(''),dark=$state(false),error=$state(''),busy=$state(false);
- onMount(()=>{const valid=location.hash.slice(1);if(valid==='about'||navigation.some(n=>n.id===valid))page=valid;dark=localStorage.getItem('tavern-theme')==='dark';document.documentElement.classList.toggle('dark',dark);const update=()=>{const value=location.hash.slice(1);if(value==='about'||navigation.some(n=>n.id===value))page=value;};window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);});
+ onMount(()=>{const valid=location.pathname==='/auth/callback'?'settings':location.hash.slice(1);if(valid==='about'||navigation.some(n=>n.id===valid))page=valid;dark=localStorage.getItem('tavern-theme')==='dark';document.documentElement.classList.toggle('dark',dark);const update=()=>{const value=location.hash.slice(1);if(value==='about'||navigation.some(n=>n.id===value))page=value;};window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);});
  function theme(){dark=!dark;document.documentElement.classList.toggle('dark',dark);localStorage.setItem('tavern-theme',dark?'dark':'light');}
  function navigate(id:string){page=id;location.hash=id;}
  async function onchat(id:string,greeting:number){busy=true;error='';try{const s=await api.request<Session>('sessions','POST',{characterId:id,greeting});initialId=s.id;navigate('chat');return true;}catch(e){error=(e as Error).message;return false;}finally{busy=false;}}

@@ -29,6 +29,7 @@ function offlineShell(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [tailwindcss(), svelte(), offlineShell()],
+  server: { proxy: { '/api/sync': 'http://127.0.0.1:8787' } },
   resolve: { conditions: ["browser"] },
   build:
     mode === "e2e"

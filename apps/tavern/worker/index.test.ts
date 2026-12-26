@@ -31,6 +31,16 @@ async function seed(){const c=await(await call('/api/characters','POST',card)).j
 async function readType(reader:ReadableStreamDefaultReader<Uint8Array>,type:string){for(;;){const next=await reader.read();if(next.done)throw Error('Missing SSE event '+type);const text=new TextDecoder().decode(next.value);if(text.includes('"type":"'+type+'"'))return text;}}
 it('installs/imports without duplicate private rows and preserves raw exports',async()=>{const a=await(await call('/api/characters','POST',card)).json() as {id:string};const b=await(await call('/api/characters','POST',card)).json() as {id:string};expect(a.id).toBe(b.id);expect(await(await call('/api/characters/'+a.id+'/export')).json()).toEqual(card);vi.mocked(identity).mockResolvedValue({sub:'auth0|other',email:'other',username:'其他用户',admin:true});expect((await call('/api/characters/'+a.id)).status).toBe(404);});
 it('denies missing JWT and cross-origin writes',async()=>{vi.mocked(identity).mockRejectedValue(new AuthError(401,'请先登录'));expect((await call('/api/settings')).status).toBe(401);vi.mocked(identity).mockResolvedValue({sub:'owner',email:'owner',username:'月石',admin:true});const r=await worker.fetch(new Request('https://tavern.test/api/settings',{method:'PUT',headers:{Origin:'https://evil.test'}}),env,ctx);expect(r.status).toBe(403);});
+it('requires a user token and same-origin writes for configuration sync',async()=>{
+ vi.mocked(identity).mockRejectedValueOnce(new AuthError(401,'请先登录'));
+ expect((await call('/api/sync')).status).toBe(401);
+ vi.mocked(identity).mockRejectedValueOnce(new AuthError(401,'请先登录'));
+ expect((await call('/api/sync/backups')).status).toBe(401);
+ const deletion=new Request('https://tavern.test/api/sync/backups/fixture',{method:'DELETE',headers:{Origin:'https://evil.test'}});
+ expect((await worker.fetch(deletion,env,ctx)).status).toBe(403);
+ const crossOrigin=new Request('https://tavern.test/api/sync',{method:'PUT',headers:{Origin:'https://evil.test'}});
+ expect((await worker.fetch(crossOrigin,env,ctx)).status).toBe(403);
+});
 it('keeps new greetings and subsequent conversation exclusively in the session DO',async()=>{
  const {s}=await seed();
  const wire=await(await call('/api/sessions/'+s.id+'/generate','POST',{requestId:crypto.randomUUID(),content:'继续'})).text();

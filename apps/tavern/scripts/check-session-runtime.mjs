@@ -66,7 +66,7 @@ export class TestSession extends TavernSession {
  return new Response('data: '+JSON.stringify({choices:[{delta:{tool_calls:null,content:director?JSON.stringify({choices:['我坐下。','我问问。','我看窗外。']}):synopsis?'旧事':'你好。'},finish_reason:'stop'}]})+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
  };}
 }
-export default {async fetch(request,env,ctx){if(new URL(request.url).pathname.startsWith('/api/'))return worker.fetch(request,env,ctx);const d=await request.json();const stub=env.SESSIONS.getByName(JSON.stringify([d.owner,d.id]));
+export default {async fetch(request,env,ctx){if(new URL(request.url).pathname.startsWith('/api/sync'))env.SYNC_KEY={get:async()=>'a'.repeat(64)};if(new URL(request.url).pathname.startsWith('/api/'))return worker.fetch(request,env,ctx);const d=await request.json();const stub=env.SESSIONS.getByName(JSON.stringify([d.owner,d.id]));
  if(d.method==='recovery')return Response.json(await stub.checkRecovery(d.owner,d.id,d.data.mode));
  if(d.method==='backpressure')return Response.json(await stub.checkBackpressure(d.owner,d.id,d.data.phase));
  if(d.method==='inspect')return Response.json(await stub.inspectStorage());
@@ -76,10 +76,40 @@ export default {async fetch(request,env,ctx){if(new URL(request.url).pathname.st
 // Only this isolated bundle substitutes identity. Production JWT verification has
 // its own signed-token tests; all routing, proxying and DO code below is real.
 const bundle=await build({stdin:{contents:source,resolveDir:root,sourcefile:'session-test.ts',loader:'ts'},bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['cloudflare:workers','node:*'],plugins:[{name:'fixture-identity',setup(b){b.onLoad({filter:/[/\\]worker[/\\]auth\.ts$/},()=>({contents:`export class AuthError extends Error {} export async function identity(){return {sub:'owner',username:'test',admin:false};} export function authenticatedUsername(user){return user.username;}`,loader:'ts'}));}}]});
-const options={modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-03',compatibilityFlags:['nodejs_compat','enable_request_signal'],durableObjects:{SESSIONS:{className:'TestSession',useSQLite:true}},resourcePersistencePath:persist,kvNamespaces:{PROMPTS:'test-prompts'},d1Databases:{DB:'test'},bindings:{AIG_GATEWAY_ID:'default'}};
+const options={modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-03',compatibilityFlags:['nodejs_compat','enable_request_signal'],durableObjects:{SESSIONS:{className:'TestSession',useSQLite:true}},resourcePersistencePath:persist,r2Buckets:{FILES:'test-files'},kvNamespaces:{PROMPTS:'test-prompts'},d1Databases:{DB:'test'},bindings:{AIG_GATEWAY_ID:'default'}};
 let runtime=new Miniflare(convertV4MiniflareOptions(options));
 async function call(id,method,data,owner='owner'){const response=await runtime.dispatchFetch('https://test',{method:'POST',body:JSON.stringify({id,owner,method,data})});return method==='generate'?response:new Response(await response.arrayBuffer(),response);}
 try{
+ const sync=(condition={},body)=>runtime.dispatchFetch('https://test/api/sync',{
+  method:body?'PUT':'GET',headers:{'X-Sync-Account':'owner','Content-Type':'multipart/form-data; boundary=test',...condition},body});
+ assert.equal(await (await sync()).json(),null);
+ const form='--test\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\nfixture\r\n--test--\r\n';
+ const upload=await sync({'If-None-Match':'*'},form);
+ assert.equal(upload.status,200,upload.ok?'':await upload.text());
+ const {etag}=await upload.json();
+ assert.ok(etag);
+ assert.equal((await sync({'If-None-Match':'*'},form)).status,412);
+ assert.equal((await sync({'If-Match':'"abcd"'},form)).status,412);
+ assert.equal((await sync({'If-Match':'"abcd"'})).status,412);
+ assert.equal((await sync({'If-Match':etag},form)).status,200);
+ const current=await (await sync()).json();
+ assert.equal((await (await sync({'If-Match':current.etag})).formData()).get('config'),'fixture');
+ console.log('workerd R2: create, conditional overwrite, conflict and restore passed');
+ const backup=(method='GET',id='',extra={})=>runtime.dispatchFetch('https://test/api/sync/backups'+(id?'/'+id:''),{method,
+   headers:{'X-Sync-Account':'owner','X-Backup-Title':encodeURIComponent('北港'),'Content-Type':'multipart/form-data; boundary=test',...extra},body:method==='POST'?form:undefined});
+ assert.equal((await backup('POST','',{'X-Sync-Account':'other'})).status,409);
+ for(let i=0;i<2;i++) {
+   const saved=await backup('POST');assert.equal(saved.status,201,saved.ok?'':await saved.text());
+ }
+ const {items}=await (await backup()).json();
+ assert.equal(items.length,2);
+ assert.equal(items[0].title,'北港');assert.notEqual(items[0].id,items[1].id);
+ assert.equal(await (await backup('GET',items[0].id)).text(),form);
+ assert.equal((await backup('DELETE',items[0].id)).status,200);
+ assert.equal((await backup('GET',items[0].id)).status,404);
+ assert.equal((await (await backup()).json()).items.length,1);
+ assert.equal((await (await sync()).json()).etag,current.etag);
+ console.log('workerd R2: independent backups, encrypted titles, restore and delete passed');
  let db=await runtime.getD1Database('DB');for(const name of readdirSync(join(root,'migrations')).filter(n=>n.endsWith('.sql')).sort())await db.exec(readFileSync(join(root,'migrations',name),'utf8').replace(/--[^\n]*/g,'').replace(/\n/g,' '));
  const settings={userName:'旅人',persona:'',systemPrompt:'保持角色',modelId:'default',thinkingEnabled:false,temperature:.9,topP:1,topK:0,frequencyPenalty:0,presencePenalty:0};
  for(const id of ['a','b','proxy','memory','tool-prose','pressure-start','pressure-delta','pressure-candidates_pending','pressure-completed','recovery-final','recovery-persistent','recovery-snapshot','restart-draft','restart-review'])await db.prepare('INSERT INTO sessions(id,owner,title,character_json,character_name,settings_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').bind(id,'owner','旅店','{"name":"岚"}','岚',JSON.stringify(settings),1,1).run();

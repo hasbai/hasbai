@@ -104,7 +104,7 @@
     </div>
   {/each}
   {#if error && !open}<Notice variant="error">{error}</Notice>{/if}
-  <p class="muted">会话和密钥保存在当前浏览器。生成时，浏览器将上下文发给所选服务。</p>
+  <p class="muted">生成时，浏览器将对话上下文发给所选服务。</p>
 </section>
 <Confirm bind:open={confirm} title={'删除模型服务「' + removing?.name + '」？'} busy={saving} onconfirm={() => save(true)}/>
 <Dialog.Root bind:open onOpenChange={value => { if (!value) controller?.abort(); }}>

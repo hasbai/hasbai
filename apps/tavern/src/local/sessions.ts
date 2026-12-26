@@ -121,7 +121,9 @@ export async function changeSession(id: string, action: string, method: string, 
   return exclusive(id, async thread => {
     const {session} = thread;
     checkRevision(thread, data.revision);
-    if (action === 'messages') {
+    if (action === 'archive') {
+      session.archived = data.archived === true;
+    } else if (action === 'messages') {
       const target = String(data.messageId);
       const original = thread.messages.find(m => m.id === target);
       if (!original) throw Error('消息已变更，请重新打开会话');
@@ -145,9 +147,16 @@ export async function changeSession(id: string, action: string, method: string, 
     return session;
   });
 }
-export async function exportSession(id: string) {
+export async function exportSession(id: string, plainText = false) {
   const {session, messages, createdAt, snapshots} = await requireRecord<Thread>('history', id);
   const header = {user_name: session.settings.userName, character_name: session.characterName, create_date: new Date(createdAt).toISOString()};
+  if (plainText) {
+    const entries = messages.map(m => {
+      const name = m.role === 'user' ? header.user_name : header.character_name;
+      return name + ' · ' + new Date(m.createdAt).toLocaleString('zh-CN') + '\n' + m.content;
+    });
+    return new Blob(['\uFEFF', [session.title, ...entries].join('\n\n') + '\n'], {type:'text/plain;charset=utf-8'});
+  }
   const lines = messages.map(m => ({name: m.role === 'user' ? header.user_name : header.character_name,
     is_user: m.role === 'user', is_system: false, send_date: new Date(m.createdAt).toISOString(), mes: m.content,
     extra: {tavern_status: m.status, tavern_finish_reason: m.finishReason ?? null, ordinal: m.ordinal, tavern_agent: snapshots[m.id]}}));
