@@ -3,7 +3,7 @@
  import type { Settings } from '../../shared/types';
  let {settings=$bindable(),disabled=false,scope='新会话默认',id='appearance',hasPortrait=undefined}:{settings:Settings;disabled?:boolean;scope?:string;id?:string;hasPortrait?:boolean}=$props();
 </script>
-<section class="settings-section" aria-labelledby={`${id}-heading`}>
+<section class="settings-section appearance-section" aria-labelledby={`${id}-heading`}>
  <div class="section-heading"><div><Image size={18} aria-hidden="true"/><h2 id={`${id}-heading`}>对话背景</h2></div><span class="scope-badge">{scope}</span></div>
  <div class="appearance-toggle-row">
   <label class="appearance-toggle-label" for={`${id}-enabled`}>使用角色立绘</label>

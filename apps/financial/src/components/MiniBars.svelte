@@ -13,7 +13,12 @@
   );
 </script>
 
-<svg viewBox="0 0 100 36" class="h-8 w-24" aria-hidden="true">
+<svg
+  viewBox="0 0 100 36"
+  class="h-8 w-full max-w-24"
+  preserveAspectRatio="xMinYMid meet"
+  aria-hidden="true"
+>
   {#each days as day, i}<rect
       x={i * 20 + 2}
       y={18 - (Math.max(0, Number(day.income)) / max) * 16}

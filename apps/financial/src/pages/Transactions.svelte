@@ -176,9 +176,9 @@
 </script>
 
 <div class="page">
-  <div class="page-heading pr-12">
-    <h1>交易流水</h1>
-    <div class="max-w-40">
+  <div class="page-heading max-[360px]:grid max-[360px]:pr-0">
+    <h1 class="min-h-12 content-center">交易流水</h1>
+    <div class="w-44 max-[360px]:w-full">
       <Field
         label="流水月份"
         type="month"
@@ -197,7 +197,7 @@
       aria-label="月度收支"
     >
       {#each [{ label: "收入", value: summary.data.income, type: "收入" }, { label: "支出", value: summary.data.expense, type: "支出" }, { label: "净流入", value: summary.data.cash_net, type: "cash" }] as stat}<button
-          class="flex min-w-0 flex-col items-start px-2 text-left first:pl-0 last:pr-0"
+          class="flex min-w-0 flex-col items-start px-2 text-left first:pl-0 last:pr-0 hover:bg-muted/50 sm:px-3"
           onclick={() =>
             router.navigate(
               "/transactions?" +
@@ -212,10 +212,10 @@
             )}
           ><span class="block text-sm text-muted-foreground"
             >{Number(summaryMonth.slice(5))}月{stat.label}</span
-          ><span class="money mt-3 block break-words font-semibold sm:text-2xl"
+          ><span class="money mt-2 block max-w-full font-semibold sm:text-2xl"
             >{money(stat.value, hidden)}</span
           >{#if stat.type === "cash" && !hidden && summary.data.trend.length}<span
-              class="mini-trend mt-2 block w-full overflow-hidden"
+              class="mini-trend mt-2 block w-full"
               ><MiniBars data={summary.data.trend} /></span
             >{/if}</button
         >{/each}
@@ -229,7 +229,7 @@
     }}
   >
     <div
-      class="finance-card flex min-w-0 flex-1 items-center gap-1 rounded-full px-3"
+      class="ledger-search flex min-w-0 flex-1 items-center gap-1 rounded-(--radius-control) bg-card pr-1 pl-4"
     >
       <Search
         class="size-5 shrink-0 text-muted-foreground"
@@ -240,8 +240,11 @@
         type="search"
         compact
         bind:value={search}
-      /><Button type="submit" variant="ghost" size="icon" aria-label="搜索"
-        ><ChevronRight aria-hidden="true" /></Button
+      /><Button
+        type="submit"
+        variant="ghost"
+        size="icon"
+        aria-label="搜索"><ChevronRight aria-hidden="true" /></Button
       >
     </div>
     <Button
@@ -254,13 +257,18 @@
       aria-expanded={expanded}
       onclick={() => (expanded = !expanded)}
       ><SlidersHorizontal aria-hidden="true" />{#if extraFilters.length}<span
-          class="absolute top-0 right-0 grid min-w-4 h-4 place-items-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground"
+          class="absolute top-0 right-0 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs text-primary-foreground tabular-nums"
           >{extraFilters.length}</span
         >{/if}</Button
     >
   </form>
-  <div class="flex flex-wrap gap-2" role="group" aria-label="流水筛选">
+  <div
+    class="grid grid-cols-[1fr_1fr_1fr_1.2fr_1.2fr] gap-1 sm:flex sm:flex-wrap sm:gap-2"
+    role="group"
+    aria-label="流水筛选"
+  >
     {#each [["", "全部"], ["支出", "支出"], ["收入", "收入"]] as [v, label]}<Button
+        class="px-1 sm:px-3"
         variant={(params.get("account_type") || "") === v &&
         !params.get("review")
           ? "default"
@@ -276,6 +284,7 @@
         }}>{label}</Button
       >{/each}
     {#each [["needed", "待补录"], ["unmatched", "待匹配"]] as [v, label]}<Button
+        class="px-1 sm:px-3"
         variant={params.get("review") === v ? "default" : "secondary"}
         aria-pressed={params.get("review") === v}
         onclick={() => update("review", params.get("review") === v ? "" : v)}
@@ -371,7 +380,7 @@
     </div>
   {/snippet}
   {#if desktop.current}
-    {#if expanded}<Card.Root
+    {#if expanded}<Card.Root class="py-0"
         ><Card.Content class="space-y-4 p-5">
           {@render filterFields()}
           <Button variant="ghost" onclick={clear}>清空全部筛选</Button>
@@ -423,43 +432,41 @@
     <div class="space-y-3">
       {#each items as t, i (t.id)}
         {#if !i || date(t.occurred_at) !== date(items[i - 1].occurred_at)}<h2
-            class="pt-4 pb-1 text-sm font-normal text-muted-foreground"
+            class="pt-3 text-sm font-medium text-muted-foreground tabular-nums"
           >
             {date(t.occurred_at)}
           </h2>{/if}
         <a
           href={"/transactions/" + t.id + (filterKey ? "?" + filterKey : "")}
-          class="finance-card block p-4 transition-colors hover:border-ring hover:bg-muted/30 sm:p-5"
+          class="finance-card grid grid-cols-[auto_minmax(0,1fr)] gap-2 p-3 transition-colors hover:bg-accent min-[360px]:gap-x-3 min-[360px]:p-4 sm:px-5"
         >
-          <div class="flex justify-between gap-3">
-            <div class="flex min-w-0 gap-3">
-              <TransactionIcon
-                category={transactionCategory(t, accounts.data ?? [])}
-                kind={t.kind}
-              />
-              <div class="min-w-0">
-                <p class="font-medium wrap-anywhere">
-                  {t.merchant || t.notes || "未填写交易摘要"}
-                </p>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  {new Date(t.occurred_at).toLocaleTimeString("zh-CN", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: "Asia/Shanghai",
-                  })} · {t.payment_method === "direct"
-                    ? "直接交易"
-                    : t.payment_method || "未填渠道"}
-                </p>
-              </div>
+          <TransactionIcon
+            category={transactionCategory(t, accounts.data ?? [])}
+            kind={t.kind}
+          />
+          <div class="flex min-w-0 flex-wrap items-start gap-2">
+            <div class="min-w-0 flex-1 basis-28">
+              <p class="font-medium wrap-anywhere">
+                {t.merchant || t.notes || "未填写交易摘要"}
+              </p>
+              <p class="mt-1 text-sm text-muted-foreground tabular-nums">
+                {new Date(t.occurred_at).toLocaleTimeString("zh-CN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "Asia/Shanghai",
+                })} · {t.payment_method === "direct"
+                  ? "直接交易"
+                  : t.payment_method || "未填渠道"}
+              </p>
             </div>
-            <div class="max-w-[45%] text-right">
+            <div class="ml-auto max-w-full text-right">
               <p
-                class="money break-words font-semibold"
+                class="money font-semibold"
                 class:text-cash-in={t.kind === "income" || t.kind === "refund"}
               >
                 {t.amount == null ? "金额待补录" : transactionMoney(t, hidden)}
               </p>
-              <p class="mt-1 text-xs text-muted-foreground">
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">
                 {t.entry_count > 2
                   ? "多分录"
                   : t.kind === "transfer"
@@ -468,8 +475,9 @@
               </p>
             </div>
           </div>
-          <div class="mt-3 flex flex-wrap items-center gap-2 pl-15">
+          <div class="col-start-2 flex min-w-0 flex-wrap items-center gap-2">
             {#if transactionCategory(t, accounts.data ?? [])}<Badge
+                class="h-auto max-w-full whitespace-normal wrap-anywhere text-muted-foreground"
                 variant="secondary"
                 >{transactionCategory(t, accounts.data ?? [])}</Badge
               >{/if}

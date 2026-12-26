@@ -133,10 +133,7 @@
   class="finance-card min-w-0 space-y-3 p-3 sm:p-4"
   aria-label="交易收支"
 >
-  <div
-    class="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
-    aria-label="交易类型"
-  >
+  <div class="segmented-control grid-cols-3" aria-label="交易类型">
     {#each ["支出", "收入", "转账"] as type}
       <Button
         variant={layout.type === type ? "default" : "ghost"}
@@ -147,7 +144,7 @@
       >
     {/each}
   </div>
-  <div class="flex flex-wrap items-baseline justify-between gap-2">
+  <div class="flex flex-wrap items-center justify-between gap-2">
     <span
       >{layout.type === "收入"
         ? "收入总额"
@@ -157,7 +154,7 @@
     >
     <strong
       class={knownTotal
-        ? "money break-all text-2xl sm:text-3xl"
+        ? "money ml-auto max-w-full text-right text-2xl font-semibold sm:text-3xl"
         : "text-base font-medium text-muted-foreground"}
       >{knownTotal ? money(total.toString()) : "待填写"}</strong
     >
@@ -186,8 +183,9 @@
             <div class="min-w-0 py-1">
               <div class="flex min-w-0 flex-wrap items-center gap-1">
                 <div
-                  class="min-w-0 flex-1"
-                  class:basis-full={role === "deduction" || count(role) > 1}
+                  class={role === "deduction" || count(role) > 1
+                    ? "min-w-0 basis-full"
+                    : "min-w-0 flex-[1_1_9rem]"}
                 >
                   <AccountPicker
                     compact
@@ -212,7 +210,7 @@
                 </div>
                 {#if !(entries.length === 2 && role === "account")}
                   <div
-                    class="ml-auto w-28 shrink-0"
+                    class="ml-auto w-28 shrink-0 min-[360px]:w-32 sm:w-40"
                     class:flex-1={role === "deduction" || count(role) > 1}
                   >
                     <Field
@@ -250,7 +248,7 @@
   {/each}
   {#if layout.type === "收入" || entries.length > 2 || layout.type === "转账"}
     <div
-      class="flex flex-wrap justify-between gap-2 rounded-xl bg-muted p-2"
+      class="money flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3"
       role="status"
     >
       <span

@@ -4,7 +4,6 @@
   import { Button } from "@hasbai/ui/button";
   import { Input } from "@hasbai/ui/input";
   import { Textarea } from "@hasbai/ui/textarea";
-  import { Badge } from "@hasbai/ui/badge";
   import { Plus, ArrowLeft } from "@lucide/svelte";
   import { type Api, type Template } from "../lib/types";
   import Confirm from "../lib/Confirm.svelte";
@@ -179,7 +178,7 @@
       <fieldset disabled={busy} class="panel">
         <div class="panel-body form-grid">
           <div class="field wide">
-            <Button type="button" variant="outline" onclick={loadClashPreset}>载入内置分流模板</Button>
+            <Button type="button" variant="outline" class="self-start" onclick={loadClashPreset}>载入内置分流模板</Button>
           </div>
           <div class="field wide">
             <label for="clash-template">Clash 配置模板（YAML）</label><Textarea
@@ -202,7 +201,7 @@
         </div>
       </fieldset>
       <div class="save-bar">
-        <Button type="button" variant="outline" onclick={back} disabled={busy}>取消</Button>
+        <Button type="button" variant="ghost" onclick={back} disabled={busy}>取消</Button>
         <Button type="submit" disabled={busy}>{busy ? "处理中…" : "保存模板"}</Button>
       </div>
     </form>{/if}
@@ -255,9 +254,10 @@
       <div class="save-bar">
         {#if id}<Button
             variant="destructive"
+            class="mr-auto"
             onclick={() => (confirm = true)}
             disabled={busy}>删除模板</Button
-          >{/if}<Button variant="outline" onclick={back} disabled={busy}
+          >{/if}<Button variant="ghost" onclick={back} disabled={busy}
           >取消</Button
         ><Button type="submit" disabled={busy}
           >{busy ? "处理中…" : "保存模板"}</Button
@@ -265,7 +265,7 @@
       </div>
     </form>
   </div>
-{:else}<div class="toolbar">
+{:else}<div class="toolbar template-toolbar">
     <Input
       aria-label="搜索模板"
       placeholder="搜索模板"
@@ -277,7 +277,7 @@
   </div>
   <div class="panel">
     <div class="table-scroll">
-      <table class="rows">
+      <table class="rows template-rows">
         <thead><tr><th>模板</th><th>协议</th><th>操作</th></tr></thead><tbody
           >{#each items.filter((t) => t.name
               .toLowerCase()
@@ -289,10 +289,10 @@
                     {t.description}
                   </p>{/if}</td
               ><td
-                ><Badge variant="outline">{t.protocol.toUpperCase()}</Badge></td
+                ><span class="protocol">{t.protocol.toUpperCase()}</span></td
               ><td
                 ><Button
-                  variant="outline"
+                  variant="ghost"
                   aria-label={"编辑模板 " + t.name}
                   onclick={() => edit(t)}>编辑</Button
                 ></td

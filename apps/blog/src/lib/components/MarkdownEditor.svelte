@@ -28,11 +28,13 @@
     Minus,
   } from "@lucide/svelte";
   let {
+    locale,
     value = $bindable(""),
     upload,
     disabled = false,
     busy = $bindable(false),
   }: {
+    locale: string;
     value: string;
     upload: (file: File) => Promise<{ src: string; name: string }>;
     disabled?: boolean;
@@ -192,6 +194,7 @@
   <Button
     variant="ghost"
     disabled={disabled || source || preview}
+    size="icon"
     aria-label={t("二级标题")}
     onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
     >H2</Button
@@ -199,6 +202,7 @@
   <Button
     variant="ghost"
     disabled={disabled || source || preview}
+    size="icon"
     aria-label={t("三级标题")}
     onclick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
     >H3</Button
@@ -288,22 +292,23 @@
     onclick={() => editor?.chain().focus().redo().run()}
     ><Redo size={16} /></Button
   >
-  <Button
-    class="ml-auto"
-    variant={preview ? "secondary" : "ghost"}
-    aria-pressed={preview}
-    {disabled}
-    onclick={() => {
-      preview = !preview;
-      if (!preview && extended) source = true;
-    }}>{t("预览")}</Button
-  >
-  <Button
-    variant={source && !preview ? "secondary" : "ghost"}
-    aria-pressed={source && !preview}
-    {disabled}
-    onclick={toggleSource}>Markdown</Button
-  >
+  <div class="editor-modes">
+    <Button
+      variant={preview ? "secondary" : "ghost"}
+      aria-pressed={preview}
+      {disabled}
+      onclick={() => {
+        preview = !preview;
+        if (!preview && extended) source = true;
+      }}>{t("预览")}</Button
+    >
+    <Button
+      variant={source && !preview ? "secondary" : "ghost"}
+      aria-pressed={source && !preview}
+      {disabled}
+      onclick={toggleSource}>Markdown</Button
+    >
+  </div>
 </div>
 <input
   bind:this={fileInput}
@@ -313,8 +318,9 @@
   aria-label={t("选择图片")}
   onchange={addImage}
 />
-{#if linkOpen}<div class="flex gap-2 py-3">
+{#if linkOpen}<div class="flex flex-wrap gap-2 py-3">
     <Input
+      class="flex-1 basis-32"
       bind:value={linkUrl}
       aria-label={t("链接地址")}
       type="url"
@@ -323,7 +329,7 @@
       variant="ghost"
       onclick={() => (linkOpen = false)}>{t("取消")}</Button
     >
-    {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
+    {#if linkError}<p class="error w-full" role="alert">{linkError}</p>{/if}
   </div>{/if}
 {#if busy}<p
     class="meta py-3"
@@ -332,15 +338,16 @@
     {t("正在上传图片…")}
   </p>{/if}
 {#if source && !preview}<textarea
-    class="min-h-110 w-full resize-y rounded-lg border bg-background p-4 font-mono text-sm"
+    class="editor-source"
+    lang={locale}
     aria-label={t("Markdown 源码")}
     bind:value
     {disabled}></textarea>{/if}
 {#if preview}
-  <div class="py-4" aria-busy={previewLoading}>
+  <div class="editor-preview" lang={locale} aria-busy={previewLoading}>
     {#if previewLoading}<p role="status">
         {t("正在预览…")}
       </p>{:else}<MarkdownContent html={previewHtml} />{/if}
   </div>
 {/if}
-<div bind:this={element} class:hidden={source || preview}></div>
+<div lang={locale} bind:this={element} class:hidden={source || preview}></div>

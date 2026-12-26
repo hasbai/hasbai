@@ -76,14 +76,14 @@
   }
 </script>
 
-<details class="my-6 rounded-xl border p-4">
-  <summary class="cursor-pointer text-sm">{t("翻译设置")}</summary>
-  <div class="mt-4 space-y-4">
+<details class="mt-5 rounded-xl border bg-card">
+  <summary class="rounded-xl px-4 py-3 text-sm font-medium">{t("翻译设置")}</summary>
+  <div class="space-y-4 border-t p-4">
     <fieldset>
       <legend class="mb-2 text-sm font-medium">{t("支持语言")}</legend>
       <div class="flex flex-wrap gap-4">
         {#each available as locale}<label
-            class="flex min-h-11 items-center gap-2"
+            lang={locale} class="flex min-h-11 items-center gap-2"
             ><input
               type="checkbox"
               value={locale}
@@ -102,7 +102,6 @@
         >{t("标签")}
         <select
           id="localized-tag"
-          class="min-h-11 rounded-md border bg-background px-2"
           value={selected}
           onchange={(e) => selectTag(e.currentTarget.value)}
           disabled={busy}
@@ -112,7 +111,7 @@
         >
       </label>{/if}
     {#if selected}<div class="grid gap-3 sm:grid-cols-3">
-        {#each available as locale}<label class="field" for={"tag-" + locale}
+        {#each available as locale}<label lang={locale} class="field" for={"tag-" + locale}
             >{languageName(locale)}<Input
               id={"tag-" + locale}
               bind:value={names[locale]}

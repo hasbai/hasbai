@@ -31,11 +31,11 @@
 
 <span
   class={[
-    "grid size-12 shrink-0 place-items-center rounded-full",
+    "icon-tile",
     kind === "income" || kind === "refund"
       ? "bg-cash-in/10 text-cash-in"
       : kind === "transfer"
         ? "bg-asset/10 text-asset"
         : "bg-profit/10 text-profit",
-  ]}><Icon class="size-6" aria-hidden="true" /></span
+  ]}><Icon class="size-5" aria-hidden="true" /></span
 >

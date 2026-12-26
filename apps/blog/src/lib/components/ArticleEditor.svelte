@@ -302,7 +302,7 @@
   ></svelte:head
 >
 <section class="wrap editor-page py-8">
-  <div class="flex flex-wrap items-center justify-between gap-4 pb-6">
+  <div class="editor-header">
     <Button variant="ghost" href={link("/studio")}
       ><ArrowLeft size={16} />{t("编辑室")}</Button
     >
@@ -342,19 +342,19 @@
       <Notice variant="error">{error}</Notice>
       <Button onclick={load}>{t("重试")}</Button>
     </div>{:else}
-    <div
-      class="grid items-start gap-12 py-8 lg:grid-cols-[minmax(0,1fr)_248px]"
-    >
+    <div class="editor-layout">
       <div class="min-w-0">
         <label for="article-title" class="sr-only">{t("标题")}</label><textarea
           id="article-title"
-          class="serif min-h-30 w-full resize-y border-0 bg-transparent text-4xl leading-snug outline-none sm:text-5xl"
+          class="editor-title outline-none"
+          lang={locale}
           placeholder={t("写下标题")}
           bind:value={title}
           disabled={saving || translating}
           maxlength="240"></textarea>
         <div class="mt-6">
           {#key locale}<MarkdownEditor
+              {locale}
               bind:value={markdown}
               bind:busy={uploading}
               {upload}
@@ -362,7 +362,7 @@
             />{/key}
         </div>
       </div>
-      <aside class="space-y-6 lg:sticky lg:top-8">
+      <aside class="editor-side">
         <TranslationPanel
           {locale}
           {locales}
@@ -373,7 +373,7 @@
           change={changeLanguage}
           translate={manualTranslate}
         />
-        <h2 class="serif pb-4 text-xl">{t("出版信息")}</h2>
+        <h2 class="serif">{t("出版信息")}</h2>
         <div class="field">
           <label for="slug"
             >{kind === "page" ? t("页面路径") : t("文章网址")}</label
@@ -396,6 +396,7 @@
         <div class="field">
           <label for="excerpt">{t("摘要")}</label><Textarea
             id="excerpt"
+            lang={locale}
             bind:value={excerpt}
             rows={4}
             maxlength={600}
@@ -404,10 +405,8 @@
         </div>
         {#if kind === "article"}<fieldset class="space-y-3">
             <legend class="text-sm font-medium">{t("标签")}</legend>
-            <div class="flex flex-wrap gap-2">
-              {#each tags as tag}<label
-                  class="flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm"
-                  ><input
+            <div class="editor-tags">
+              {#each tags as tag}<label><input
                     type="checkbox"
                     value={tag.id}
                     bind:group={tagIds}
@@ -422,7 +421,7 @@
               disabled={saving || translating}>{t("＋ 新建标签")}</Button
             >
           </fieldset>
-          {#if creatingTag}<div class="space-y-3 rounded-2xl bg-secondary p-4">
+          {#if creatingTag}<div class="space-y-3 rounded-xl bg-secondary p-4">
               <h3 class="text-sm">{t("新建标签")}</h3>
               <Input
                 aria-label={t("名称")}
@@ -472,7 +471,7 @@
               : t("上传封面")}</Button
           >
         </div>
-        {#if original}<div class="pt-6">
+        {#if original}<div class="editor-delete">
             {#if deleting}<p class="mb-3 text-sm">{t("删除这个{{kind}}？",{kind:label})}</p>
               <div class="flex gap-2">
                 <Button

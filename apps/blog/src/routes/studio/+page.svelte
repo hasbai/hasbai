@@ -51,7 +51,7 @@
 <svelte:head><title>{t("编辑室 ·")} {site.name}</title></svelte:head>
 <section class="wrap collection studio-page">
   <div
-    class="collection-heading flex flex-wrap items-end justify-between gap-6"
+    class="collection-heading flex flex-wrap items-center justify-between gap-4"
   >
     <div>
       <h1 class="serif">{t("编辑室")}</h1>
@@ -66,7 +66,7 @@
       >
     </div>
   </div>
-  <div class="flex flex-wrap items-center justify-between gap-5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
     <div class="studio-tabs" role="group" aria-label={t("内容类型")}>
       <button
         aria-pressed={kind === "article"}
@@ -108,7 +108,7 @@
       >
     </div>
   {:else}
-    <div class="writing-list mt-8">
+    <div class="mt-4">
       {#each rows as writing (writing.id)}
         <a
           class="studio-row"
@@ -121,7 +121,7 @@
           )}
         >
           <div class="min-w-0">
-            <div class="mb-3 flex items-center gap-3">
+            <div class="mb-2 flex flex-wrap items-center gap-3">
               <Badge
                 variant={writing.status === "published"
                   ? "secondary"
@@ -131,13 +131,14 @@
                   : t("草稿")}</Badge
               ><span class="meta">{dateLabel(writing.updated_at)}</span>
             </div>
-            <h2 class="serif break-words text-2xl">
+            <h2 lang={writing.kind !== "note" ? writing.locale : undefined}>
               {writing.kind !== "note"
                 ? writing.title
                 : t("手记 №") + writing.sequence}
             </h2>
             {#if writing.kind === "note" && writing.excerpt}<p
-                class="mt-2 text-sm text-muted-foreground"
+                lang={writing.locale}
+                class="serif mt-2 text-base text-muted-foreground"
               >
                 {writing.excerpt}
               </p>{/if}

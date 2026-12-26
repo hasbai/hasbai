@@ -16,6 +16,7 @@
 
 <Dialog.Root bind:open
   ><Dialog.Content
+    class="relative ring-0 p-5 sm:max-w-sm sm:p-6"
     showCloseButton={!busy}
     onInteractOutside={(e) => {
       if (busy) e.preventDefault();
@@ -23,9 +24,9 @@
     onEscapeKeydown={(e) => {
       if (busy) e.preventDefault();
     }}
-    ><Dialog.Header><Dialog.Title>{title}</Dialog.Title></Dialog.Header
+    ><Dialog.Header><Dialog.Title class="text-lg leading-relaxed [overflow-wrap:anywhere]">{title}</Dialog.Title></Dialog.Header
     ><Dialog.Footer
-      ><Button variant="outline" disabled={busy} onclick={() => (open = false)}
+      ><Button variant="ghost" disabled={busy} onclick={() => (open = false)}
         >取消</Button
       ><Button variant="destructive" disabled={busy} onclick={onconfirm}
         >{busy ? "处理中…" : "确认"}</Button

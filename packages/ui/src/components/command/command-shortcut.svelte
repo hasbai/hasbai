@@ -14,7 +14,7 @@
   bind:this={ref}
   data-slot="command-shortcut"
   class={cn(
-    "text-muted-foreground group-data-selected/command-item:text-foreground ml-auto text-xs tracking-widest",
+    "text-muted-foreground group-data-selected/command-item:text-foreground ml-auto rounded-sm border px-1.5 py-0.5 text-xs tabular-nums",
     className,
   )}
   {...restProps}

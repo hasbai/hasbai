@@ -55,7 +55,7 @@
                   <time datetime={note.published_at ?? ""}
                     >{dateLabel(note.published_at)}</time
                   >
-                  <span class="note-excerpt serif"
+                  <span class="note-excerpt" lang={note.excerpt ? note.locale : undefined}
                     >{note.excerpt || t("一则手记")}</span
                   >
                   <span class="note-read">{t("阅读全文 →")}</span>

@@ -108,9 +108,9 @@
   }
 </script>
 
-<section class="finance-card cashflow-card p-5 sm:p-7" aria-label="现金流量">
-  <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-    <h2 class="flex items-center gap-3">
+<section class="finance-card p-5 sm:p-6" aria-label="现金流量">
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <h2 class="flex items-center gap-3 max-sm:mr-auto">
       <span class="icon-tile bg-cash-in/10 text-cash-in"
         ><ChartNoAxesCombined class="size-5" aria-hidden="true" /></span
       >现金流量
@@ -122,19 +122,19 @@
         onclick={onShowDaily}><ChevronRight aria-hidden="true" /></Button
       >{/if}
     <div
-      class="flex w-full rounded-xl bg-muted p-1 sm:w-auto"
+      class="segmented-control w-full grid-cols-2 sm:ml-auto sm:w-auto"
       role="group"
       aria-label="现金流期间"
     >
       <Button
-        variant={mode === "month" ? "default" : "ghost"}
-        class="flex-1 rounded-lg px-3"
+        variant="ghost"
+        class="px-2 aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:shadow-none"
         aria-pressed={mode === "month"}
         onclick={() => (mode = "month")}>所选月份</Button
       >
       <Button
-        variant={mode === "future" ? "default" : "ghost"}
-        class="flex-1 rounded-lg px-3"
+        variant="ghost"
+        class="px-2 aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:shadow-none"
         aria-pressed={mode === "future"}
         onclick={() => (mode = "future")}>未来 30 天</Button
       >
@@ -155,24 +155,22 @@
   {:else if !summary}<Loading />
   {:else}
     <div
-      class="grid gap-5 lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.5fr)] lg:gap-10"
+      class="grid gap-5 lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.5fr)] lg:gap-8"
     >
-      <div>
-        <div
-          class="cashflow-total-heading flex items-center justify-between gap-2"
-        >
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center justify-between gap-x-2">
           <p class="text-sm text-muted-foreground">
             {mode === "future" ? "未来 30 天净流入" : "本期净流入"}
           </p>
           <Button
             variant="link"
-            class="cashflow-inline-link px-0 text-muted-foreground"
+            class="px-0 text-muted-foreground"
             onclick={drilldown}
             >查看流水<ChevronRight aria-hidden="true" /></Button
           >
         </div>
         <p
-          class="money mt-2 break-words text-3xl font-semibold tracking-tight sm:text-4xl"
+          class="money text-3xl font-semibold sm:text-4xl"
           class:text-cash-in={!hidden && !summary.cash_net.startsWith("-")}
           class:text-cash-out={!hidden && summary.cash_net.startsWith("-")}
         >
@@ -186,7 +184,7 @@
                 aria-hidden="true"
               />流入
             </p>
-            <p class="money mt-2 break-words font-semibold">
+            <p class="money mt-1 font-semibold">
               {money(summary.cash_in, hidden)}
             </p>
           </div>
@@ -197,7 +195,7 @@
                 aria-hidden="true"
               />流出
             </p>
-            <p class="money mt-2 break-words font-semibold">
+            <p class="money mt-1 font-semibold">
               {money(summary.cash_out, hidden)}
             </p>
           </div>

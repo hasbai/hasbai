@@ -26,15 +26,15 @@
   <EditorForm original={query.data ?? null} {hidden} />
 {:else}
   <EditorSurface title="交易详情" {close}>
-    <header
-      class="mobile-panel-header flex shrink-0 items-center gap-3 bg-card px-5 py-4"
-    >
+    <header class="editor-heading">
       <Button variant="ghost" size="icon" aria-label="返回流水" onclick={close}
-        ><ArrowLeft aria-hidden="true" /></Button
+        ><ArrowLeft class="size-5" aria-hidden="true" /></Button
       >
-      <h1 class="text-xl">交易详情</h1>
+      <h1 class="text-lg sm:text-xl">交易详情</h1>
     </header>
-    <div class="editor-scroll min-h-0 flex-1 overflow-y-auto p-5">
+    <div
+      class="editor-scroll min-h-0 flex-1 overflow-y-auto bg-background p-4 sm:p-5"
+    >
       {#if !validId}<Notice variant="error">无效的交易编号。</Notice
         >{:else if query.isPending}<Loading />{:else if query.error}<Failure
           error={query.error}

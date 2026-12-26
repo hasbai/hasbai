@@ -28,8 +28,10 @@
 {/if}
 
 <style>
-  .notifications { position: fixed; z-index: 100; bottom: calc(var(--notification-bottom, 1rem) + env(safe-area-inset-bottom, 0px)); right: max(1rem, env(safe-area-inset-right)); width: min(26rem, calc(100vw - 2rem)); border-radius: .5rem; background: var(--background); box-shadow: 0 8px 32px #0002; }
+  .notifications { position: fixed; z-index: 100; bottom: calc(var(--notification-bottom, 1rem) + env(safe-area-inset-bottom, 0px)); right: max(1rem, env(safe-area-inset-right)); width: min(26rem, calc(100vw - 2rem)); border-radius: .75rem; background: var(--card); box-shadow: 0 8px 24px #00000012; }
+  :global(.dark) .notifications { box-shadow: none; }
   .notification-content { display: flex; align-items: start; gap: .75rem; }
   .notification-content span { flex: 1; overflow-wrap: anywhere; }
-  button { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; margin: -.5rem -.5rem -.5rem 0; border-radius: .25rem; }
+  button { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; margin: -10px -10px -10px 0; border-radius: var(--radius-control); }
+  button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 </style>

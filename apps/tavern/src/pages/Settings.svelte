@@ -11,7 +11,8 @@
  async function save(){if(!models.some(m=>m.id===settings.modelId)){error='请选择可用的对话模型';return;}busy=true;error='';saved=false;try{settings=await api.request<Settings>('settings','PUT',settings);saved=true;}catch(e){error=(e as Error).message;}finally{busy=false;}}
  trackLoading(()=>loading||busy);
 </script>
-<header class="page-head"><div><h1>对话设置</h1></div><div class="actions"><Button variant="ghost" href="#about"><Info size={18} aria-hidden="true"/>关于</Button><Button variant="outline" onclick={ontheme} aria-label={dark?'切换浅色模式':'切换深色模式'}>{#if dark}<Sun size={18}/>{:else}<Moon size={18}/>{/if}主题</Button></div></header>
+<div class="settings-page">
+<header class="page-head"><div><h1>对话设置</h1></div><div class="actions"><Button variant="ghost" href="#about"><Info size={18} aria-hidden="true"/>关于</Button><Button variant="ghost" onclick={ontheme} aria-label={dark?'切换浅色模式':'切换深色模式'}>{#if dark}<Sun size={18}/>{:else}<Moon size={18}/>{/if}主题</Button></div></header>
 {#if error}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}{#if loading}<LoadingPlaceholder layout="form"/>{:else if loaded}
  <form class="settings-form" onsubmit={e=>{e.preventDefault();void save();}} oninput={()=>saved=false}>
   <CloudSync disabled={busy}/>
@@ -28,3 +29,4 @@
  </form>
 
 {/if}
+</div>

@@ -238,15 +238,13 @@
 </script>
 
 <EditorSurface title={editorTitle} {close}>
-  <header
-    class="mobile-panel-header flex shrink-0 items-center gap-2 bg-card px-4 py-2 text-left sm:px-5 sm:py-3"
-  >
+  <header class="editor-heading">
     <Button
       variant="ghost"
       size="icon"
       aria-label="关闭编辑"
       disabled={pending}
-      onclick={close}><ArrowLeft class="size-6" aria-hidden="true" /></Button
+      onclick={close}><ArrowLeft class="size-5" aria-hidden="true" /></Button
     >
     <h1 class="min-w-0 flex-1 wrap-anywhere text-lg sm:text-xl">
       {editorTitle}
@@ -257,7 +255,8 @@
             {...props}
             variant="ghost"
             size="icon"
-            aria-label="交易操作"><MoreHorizontal aria-hidden="true" /></Button
+            aria-label="交易操作"
+            ><MoreHorizontal class="size-5" aria-hidden="true" /></Button
           >{/snippet}</Popover.Trigger
       ><Popover.Content class="w-48 gap-1 p-2" align="end" collisionPadding={16}
         ><Button
@@ -369,7 +368,7 @@
       <div class="editor-row">
         <span class="editor-label"><NotebookPen aria-hidden="true" />备注</span
         ><Label for={notesId} class="sr-only">备注</Label><Textarea
-          class="col-start-2 min-h-12 rounded-xl border-transparent bg-transparent shadow-none"
+          class="col-start-2 min-h-12 border-transparent bg-transparent shadow-none"
           id={notesId}
           rows={1}
           bind:value={values.notes}
@@ -426,11 +425,13 @@
           />{:else}
           {#each values.entries as entry, i}
             <section
-              class="space-y-4 rounded-xl border p-4"
+              class="space-y-3 rounded-lg border p-3 sm:p-4"
               aria-label={`分录 ${i + 1}`}
             >
               <div class="flex items-end gap-2">
-                <h3 class="mb-3 flex-1 text-sm text-muted-foreground">
+                <h3
+                  class="mb-3 flex-1 text-sm font-medium text-muted-foreground tabular-nums"
+                >
                   分录 {i + 1}
                 </h3>
                 <div class="w-24">
@@ -489,7 +490,7 @@
             })}><Plus aria-hidden="true" />添加分录</Button
         >
         <div
-          class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-3"
+          class="money flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted p-3"
           role="status"
         >
           <span>借 {money(sum["借"].toString())}</span><span
@@ -510,13 +511,8 @@
   <footer
     class="grid shrink-0 grid-cols-2 gap-2 border-t bg-card px-4 py-2 pb-[max(8px,env(safe-area-inset-bottom))] sm:px-5 sm:py-3"
   >
-    <Button
-      class="h-12 rounded-xl"
-      variant="secondary"
-      disabled={pending}
-      onclick={close}>取消</Button
+    <Button variant="secondary" disabled={pending} onclick={close}>取消</Button
     ><Button
-      class="h-12 rounded-xl"
       disabled={pending ||
         uncertain ||
         !online ||

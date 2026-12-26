@@ -42,8 +42,7 @@
             aria-expanded={open}
             class={[
               "h-auto min-h-12 w-full justify-between whitespace-normal text-left",
-              compact &&
-                "rounded-xl border-transparent bg-transparent px-3 shadow-none",
+              compact && "border-transparent bg-transparent px-3 shadow-none",
             ]}
           >
             <span class="min-w-0 break-words"
@@ -68,7 +67,7 @@
           {#each options as item}
             <Button
               variant="ghost"
-              class="h-auto min-h-12 w-full justify-between whitespace-normal text-left"
+              class="h-auto min-h-12 w-full justify-between whitespace-normal text-left aria-pressed:bg-muted aria-pressed:font-semibold"
               aria-pressed={value === item.value}
               onclick={() => {
                 value = item.value;
@@ -98,7 +97,7 @@
       <Select.Trigger
         {id}
         class={compact
-          ? "w-full rounded-xl border-transparent bg-transparent shadow-none"
+          ? "w-full border-transparent bg-transparent shadow-none"
           : "w-full"}
         >{options.find((o) => o.value === value)?.label ??
           "请选择"}</Select.Trigger

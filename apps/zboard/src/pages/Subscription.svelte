@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Button } from "@hasbai/ui/button";
-  import { Badge } from "@hasbai/ui/badge";
-  import * as Card from "@hasbai/ui/card";
+  import SubscriptionStatus from "../lib/SubscriptionStatus.svelte";
   import { Copy, RotateCw, Server, Link } from "@lucide/svelte";
   import { bytes, expiry, status, type Api, type Me } from "../lib/types";
   import Confirm from "../lib/Confirm.svelte";
@@ -82,10 +81,10 @@
             : "不限流量"}</strong
       >
     </div>
-    <div class="stat">
-      <span class="muted">有效期</span><strong style="font-size:24px"
-        >{expiry(me.user.expired_at)}</strong
-      ><Badge variant="secondary">{status(me.user)}</Badge>
+    <div class="stat validity">
+      <span class="muted">有效期</span>
+      <strong>{expiry(me.user.expired_at)}</strong>
+      <SubscriptionStatus value={status(me.user)} />
     </div>
   </div>
   {#if notice}<p role="status" class="notice">{notice}</p>{/if}{#if error}<p
@@ -94,55 +93,51 @@
     >
       {error}
     </p>{/if}
-  <Card.Root
-    ><Card.Header><Card.Title>订阅链接</Card.Title></Card.Header><Card.Content>
-      {#if url}<div class="stack">
-          <div class="actions">
-            <label for="format">客户端格式</label><select
-              id="format"
-              class="select"
-              bind:value={format}
-              ><option value="base64">通用订阅</option><option value="clash"
-                >Clash / Mihomo</option
-              ><option value="uri">原始链接</option></select
-            >
-          </div>
-          <div class="subscription-link">
-            <Link size={18} /><code>{url}</code><Button onclick={copy}
-              ><Copy size={16} />复制</Button
-            >
-          </div>
-          <div class="actions">
-            <Button variant="outline" onclick={() => (confirm = true)}
-              ><RotateCw size={16} />重置链接</Button
-            >
-          </div>
+  <section class="panel">
+    <div class="panel-head"><h2>订阅链接</h2></div>
+    {#if url}
+      <div class="panel-body subscription">
+        <div class="actions">
+          <label for="format">客户端格式</label>
+          <select id="format" class="select" bind:value={format}>
+            <option value="base64">通用订阅</option>
+            <option value="clash">Clash / Mihomo</option>
+            <option value="uri">原始链接</option>
+          </select>
         </div>
-      {:else}<div class="empty">
-          <Link size={28} class="muted" />
-          <h2>
-            {status(me.user) === "使用中" ? "暂无可用节点" : status(me.user)}
-          </h2>
-        </div>{/if}
-    </Card.Content></Card.Root
-  >
+        <div class="subscription-link">
+          <Link size={16} class="muted" aria-hidden="true" />
+          <code>{url}</code>
+          <Button onclick={copy}><Copy size={16} />复制</Button>
+        </div>
+        <Button variant="ghost" class="justify-self-start" onclick={() => (confirm = true)}>
+          <RotateCw size={16} />重置链接
+        </Button>
+      </div>
+    {:else}
+      <div class="empty">
+        <Link size={28} class="muted" />
+        <h2>{status(me.user) === "使用中" ? "暂无可用节点" : status(me.user)}</h2>
+      </div>
+    {/if}
+  </section>
   <section class="panel">
     <div class="panel-head">
       <h2>可用节点</h2>
-      <Badge variant="secondary">{me.nodes.length}</Badge>
+      <span class="count">{me.nodes.length}</span>
     </div>
-    <div class="panel-body">
+    <div class="bindings">
       {#each me.nodes as node}<div class="binding">
-          <div class="actions">
-            <Server size={18} /><strong>{node.name}</strong>
+          <div class="node-name wrap">
+            <Server size={16} class="muted shrink-0" /><strong>{node.name}</strong>
           </div>
-          <Badge variant="outline">{node.node_type.toUpperCase()}</Badge>
+          <span class="protocol">{node.node_type.toUpperCase()}</span>
         </div>{:else}<div class="empty">
           <p class="muted">暂无节点</p>
         </div>{/each}
     </div>
   </section>
-  <p class="muted mono">用户 ID · {me.user.auth0_sub}</p>
+  <p class="muted mono text-xs">用户 ID · {me.user.auth0_sub}</p>
 </div>
 <Confirm
   bind:open={confirm}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
-  import { SparklesIcon } from "@lucide/svelte";
+  import { Server } from "@lucide/svelte";
   import * as Command from "@hasbai/ui/command";
   import { cn } from "@hasbai/ui/utils";
   import { DEFAULT_PROVIDER, formatContext, groupModels, providerOf, type PickerModel } from "./group";
@@ -30,7 +30,6 @@
   const groups = $derived(groupModels(models, query));
   const providerCount = $derived(new Set(models.map(providerOf).filter((provider) => provider !== DEFAULT_PROVIDER)).size);
   const keyOf = (model: PickerModel) => `${providerOf(model)} ${model.name} ${model.id}`;
-  const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
 
   // bits-ui reads the bound highlight only when the list mounts, so set it before the DOM update.
   $effect.pre(() => {
@@ -58,33 +57,27 @@
   shouldFilter={false}
   disableInitialScroll
   bind:value={highlight}
-  class={cn("border-input bg-card rounded-2xl border p-0", disabled && "pointer-events-none opacity-60", className)}
+  class={cn("bg-card rounded-lg p-0", disabled && "pointer-events-none opacity-60", className)}
   aria-disabled={disabled}
 >
   <Command.Input
     {id}
     bind:value={query}
-    class="min-h-0! rounded-none! border-0! bg-transparent! p-0! text-sm! shadow-none!"
+    class="min-w-0 min-h-0! rounded-none! border-0! bg-transparent! p-0! text-base! sm:text-sm! shadow-none!"
     aria-label={label}
     placeholder={`搜索 ${providerCount} 个 Provider 的模型`}
     {disabled}
     autofocus={false}
   />
-  <Command.List bind:ref={list} class="relative max-h-[22rem] scroll-pt-9 px-1 pb-1 pt-1">
+  <Command.List bind:ref={list} class="relative max-h-[22rem] scroll-pt-9 py-2 [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]">
     {#if !groups.length}<div class="text-muted-foreground py-6 text-center text-sm">没有匹配的模型</div>{/if}
     {#each groups as group (group.key)}
       <Command.Group class="overflow-visible p-0 pb-1">
-        <CommandPrimitive.GroupHeading class="bg-card/95 sticky top-0 z-10 flex items-center gap-2 px-2.5 py-2 backdrop-blur-sm">
-          <span
-            class="grid size-5 shrink-0 place-items-center rounded-md bg-[hsl(var(--h)_70%_50%/.16)] text-[10px] font-semibold uppercase text-[hsl(var(--h)_60%_35%)] dark:text-[hsl(var(--h)_75%_72%)]"
-            style:--h={hue(group.provider)}
-            aria-hidden="true"
-          >
-            {#if group.provider === DEFAULT_PROVIDER}<SparklesIcon class="size-3" />{:else}{group.provider.slice(0, 1)}{/if}
-          </span>
-          <span class="text-foreground text-xs font-semibold">{group.provider}</span>
-          {#if group.vendor}<span class="text-muted-foreground text-xs">/ {group.vendor}</span>{/if}
-          <span class="text-muted-foreground ml-auto text-[11px] tabular-nums">{group.models.length}</span>
+        <CommandPrimitive.GroupHeading class="bg-card text-muted-foreground sticky top-0 z-10 flex h-9 items-center gap-2 px-3 text-xs">
+          <Server class="size-4 shrink-0" aria-hidden="true" />
+          <span class="text-foreground truncate font-semibold" title={group.provider}>{group.provider}</span>
+          {#if group.vendor}<span class="truncate" title={group.vendor}>/ {group.vendor}</span>{/if}
+          <span class="ml-auto tabular-nums">{group.models.length}</span>
         </CommandPrimitive.GroupHeading>
         {#each group.models as model (model.id)}
           {@const active = model.id === value}
@@ -94,12 +87,14 @@
             aria-checked={active}
             data-checked={active}
             onSelect={() => choose(model)}
-            class={cn("min-h-11 pl-9", active && "bg-muted text-foreground")}
+            class="mt-0.5 min-h-11 pl-9 font-normal data-[checked=true]:font-medium
+              data-[checked=true]:text-[color:var(--selection-ink,var(--primary))] data-[checked=true]:[&_svg]:text-current
+              data-[checked=true]:bg-[var(--selection-paper,var(--accent))]"
           >
-            <span class="min-w-0 flex-1 truncate">{model.short}</span>
+            <span class="min-w-0 flex-1 truncate" title={model.short}>{model.short}</span>
             {#if model.available === false}<span class="text-muted-foreground shrink-0 text-xs">不可用</span>{/if}
             {#if formatContext(model.contextTokens)}
-              <span class="text-muted-foreground bg-muted shrink-0 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums">{formatContext(model.contextTokens)}</span>
+              <span class="text-muted-foreground shrink-0 text-xs tabular-nums">{formatContext(model.contextTokens)}</span>
             {/if}
           </Command.Item>
         {/each}

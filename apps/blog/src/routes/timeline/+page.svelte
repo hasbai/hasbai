@@ -79,7 +79,7 @@
                   aria-label={dateLabel(writing.published_at)}
                   >{dayLabel(writing.published_at)}</time
                 >
-                <span class="timeline-title"
+                <span class="timeline-title" lang={writing.locale}
                   >{writing.kind === "article"
                     ? writing.title
                     : writing.excerpt || t("手记 №") + writing.sequence}</span

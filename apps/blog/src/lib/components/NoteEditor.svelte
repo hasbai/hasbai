@@ -228,7 +228,7 @@
   ></svelte:head
 >
 <section class="wrap editor-page py-8">
-  <div class="flex flex-wrap items-center justify-between gap-4 pb-6">
+  <div class="editor-header">
     <Button variant="ghost" href={link("/studio")}
       ><ArrowLeft size={16} />{t("编辑室")}</Button
     >
@@ -264,13 +264,12 @@
       <Button onclick={load}>{t("重试")}</Button>
     </div>
   {:else}
-    <div
-      class="grid items-start gap-12 py-8 lg:grid-cols-[minmax(0,1fr)_248px]"
-    >
+    <div class="editor-layout">
       <div class="min-w-0">
-        <h1 class="serif mt-4 text-4xl">{t("手记")}</h1>
-        <div class="mt-7">
+        <h1 class="editor-title">{t("手记")}</h1>
+        <div class="mt-6">
           {#key locale}<MarkdownEditor
+              {locale}
               bind:value={markdown}
               bind:busy={uploading}
               upload={async (file) => {
@@ -298,7 +297,7 @@
             />{/key}
         </div>
       </div>
-      <aside class="space-y-6 lg:sticky lg:top-8">
+      <aside class="editor-side">
         <TranslationPanel
           {locale}
           {locales}
@@ -309,7 +308,7 @@
           change={changeLanguage}
           translate={manualTranslate}
         />
-        <h2 class="serif text-xl">{t("出版信息")}</h2>
+        <h2 class="serif">{t("出版信息")}</h2>
         <div class="field">
           <span class="text-sm font-medium">{t("封面")}</span>
           {#if coverId}<img
@@ -339,7 +338,7 @@
               : t("上传封面")}</Button
           >
         </div>
-        {#if original}<div>
+        {#if original}<div class="editor-delete">
             {#if deleting}<p class="mb-3 text-sm">{t("删除这则手记？")}</p>
               <div class="flex gap-2">
                 <Button
