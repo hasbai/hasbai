@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button } from "@hasbai/ui/button";
-  import { Badge } from "@hasbai/ui/badge";
   import {
     bytes,
     type Api,
@@ -49,24 +48,12 @@
   <div class="stack">
     <div class="stats">
       <div class="stat">
-        <span class="muted">启用节点 / 全部</span><strong
-          >{nodes.filter((n) => n.enabled).length}<span
-            class="muted"
-            style="font-size:18px"
-          >
-            / {nodes.length}</span
-          ></strong
-        >
+        <span class="muted">启用节点 / 全部</span>
+        <strong>{nodes.filter((n) => n.enabled).length}<span class="total">/ {nodes.length}</span></strong>
       </div>
       <div class="stat">
-        <span class="muted">启用用户 / 全部</span><strong
-          >{users.filter((u) => u.enabled).length}<span
-            class="muted"
-            style="font-size:18px"
-          >
-            / {users.length}</span
-          ></strong
-        >
+        <span class="muted">启用用户 / 全部</span>
+        <strong>{users.filter((u) => u.enabled).length}<span class="total">/ {users.length}</span></strong>
       </div>
       <div class="stat">
         <span class="muted">累计流量</span><strong
@@ -84,16 +71,16 @@
           <h2>节点</h2>
           <Button variant="ghost" href="#nodes">管理节点</Button>
         </div>
-        <div class="panel-body">
+        <div class="bindings">
           {#each nodes as node}<div class="binding">
-              <div>
+              <div class="wrap">
                 <h3>{node.name}</h3>
                 <span class="muted"
                   >{node.node_type.toUpperCase()} · {node.user_count} 位用户</span
                 >
               </div>
-              <Badge variant={node.enabled ? "secondary" : "outline"}
-                >{node.enabled ? "已启用" : "已停用"}</Badge
+              <span class="state" class:enabled={node.enabled}
+                >{node.enabled ? "已启用" : "已停用"}</span
               >
             </div>{:else}<div class="empty">
               <h3>尚未添加节点</h3>
@@ -103,16 +90,18 @@
       </section>
       <section class="panel">
         <div class="panel-head"><h2>待处理</h2></div>
-        <div class="panel-body stack">
+        <div class="bindings">
           <div class="binding">
-            <span>待启用用户</span><Button variant="outline" href="#members"
-              >{users.filter((u) => !u.enabled).length}</Button
-            >
+            <span>待启用用户</span>
+            <Button variant="outline" class="tabular-nums" href="#members">
+              {users.filter((u) => !u.enabled).length}
+            </Button>
           </div>
           <div class="binding">
-            <span>配置模板</span><Button variant="outline" href="#templates"
-              >{templates.length}</Button
-            >
+            <span>配置模板</span>
+            <Button variant="outline" class="tabular-nums" href="#templates">
+              {templates.length}
+            </Button>
           </div>
         </div>
       </section>

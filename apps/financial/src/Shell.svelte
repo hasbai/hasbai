@@ -1,5 +1,5 @@
 <script lang="ts">
- import { pageMotion } from "@hasbai/ui/motion";
+  import { pageMotion } from "@hasbai/ui/motion";
   import { onMount } from "svelte";
   import {
     Wallet,
@@ -69,17 +69,15 @@
   <main
     class="grid min-h-dvh place-items-center px-5 pt-[max(40px,env(safe-area-inset-top))] pb-[max(40px,env(safe-area-inset-bottom))]"
   >
-    <Card.Root class="w-full max-w-md">
-      <Card.Content class="space-y-6 p-8 sm:p-10">
+    <Card.Root class="w-full max-w-md py-0">
+      <Card.Content class="space-y-5 p-6 sm:p-8">
         <div
           class="grid size-14 place-items-center rounded-xl bg-primary text-primary-foreground"
         >
           <Wallet class="size-7" aria-hidden="true" />
         </div>
         <p class="font-semibold text-primary">北极账本</p>
-        <h1 class="text-3xl font-semibold tracking-tight">
-          每一笔，都心中有数。
-        </h1>
+        <h1 class="text-3xl font-semibold">每一笔，都心中有数。</h1>
         {#if auth.error}<Notice variant="error">{auth.error}</Notice>{/if}
         <Button
           class="w-full"
@@ -93,21 +91,21 @@
 {:else}
   <a href="#main" class="skip-link">跳到主要内容</a>
   <aside
-    class="fixed inset-y-0 left-0 hidden w-56 flex-col gap-2 border-r bg-sidebar p-5 text-sidebar-foreground md:flex"
+    class="fixed inset-y-0 left-0 hidden w-56 flex-col gap-2 border-r bg-sidebar p-4 text-sidebar-foreground md:flex"
   >
     <a
       href="/"
-      class="mb-8 flex min-h-12 items-center gap-3 px-3 text-lg font-semibold"
+      class="mb-5 flex min-h-12 items-center gap-3 px-3 text-lg font-semibold"
       ><Wallet class="size-6 text-primary" aria-hidden="true" />北极账本</a
     >
-    <nav aria-label="主要导航" class="space-y-2">
+    <nav aria-label="主要导航" class="space-y-1">
       {#each nav as item}
         <Button
           href={item.path}
           variant={activeNav(item.path) ? "default" : "ghost"}
-          class="w-full justify-start"
+          class="w-full justify-start gap-3 px-3"
           aria-current={activeNav(item.path) ? "page" : undefined}
-          ><item.icon aria-hidden="true" />{item.label}</Button
+          ><item.icon class="size-5" aria-hidden="true" />{item.label}</Button
         >
       {/each}
     </nav>
@@ -115,7 +113,7 @@
   <div class="relative min-h-dvh md:ml-56">
     <header
       class:transaction-chrome={editingTransaction}
-      class="absolute top-[calc(20px+env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))] z-20 sm:right-8"
+      class="absolute top-[calc(20px+env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))] z-20 sm:right-[max(2rem,50%_-_30rem)]"
       aria-label="应用设置"
     >
       <Popover.Root
@@ -125,7 +123,7 @@
               variant="ghost"
               size="icon"
               aria-label="应用菜单"
-              ><MoreHorizontal class="size-6" aria-hidden="true" /></Button
+              ><MoreHorizontal class="size-5" aria-hidden="true" /></Button
             >{/snippet}</Popover.Trigger
         ><Popover.Content
           class="w-48 gap-1 p-2"
@@ -157,7 +155,8 @@
         ></Popover.Root
       >
     </header>
-    <main use:pageMotion={path}
+    <main
+      use:pageMotion={path}
       id="main"
       class:transaction-main={editingTransaction}
       class="app-main mx-auto min-w-0 max-w-5xl pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-[calc(20px+env(safe-area-inset-top))] pb-[calc(156px+env(safe-area-inset-bottom))] sm:px-8"
@@ -191,19 +190,19 @@
     <Button
       href="/transactions/new"
       aria-label="记一笔"
-      class="mobile-create fixed right-5 bottom-[calc(88px+env(safe-area-inset-bottom))] z-20 h-16 w-16 rounded-full p-0 shadow-lg md:right-10 md:bottom-8"
+      class="mobile-create p-0"
       ><Plus class="size-7" aria-hidden="true" /></Button
     >
   {/if}
   <nav
     class:transaction-chrome={editingTransaction}
     aria-label="移动导航"
-    class="mobile-navigation fixed inset-x-0 bottom-0 z-30 flex h-[calc(68px+env(safe-area-inset-bottom))] items-start justify-around border-t bg-card/95 backdrop-blur-md pt-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+    class="mobile-navigation fixed inset-x-0 bottom-0 z-30 flex items-center gap-1 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
   >
     {#each nav as item}<a
         href={item.path}
         aria-current={activeNav(item.path) ? "page" : undefined}
-        class="flex min-h-12 min-w-16 flex-col items-center justify-center gap-1 text-xs text-muted-foreground aria-[current=page]:text-primary"
+        class="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"
         ><item.icon class="size-5" aria-hidden="true" />{item.label}</a
       >{/each}
   </nav>

@@ -36,20 +36,72 @@
 </div>
 <Dialog.Footer><Button variant="outline" disabled={busy} onclick={oncancel}>取消</Button><Button disabled={busy} onclick={start}>{busy?'创建中…':'开始对话'}</Button></Dialog.Footer>
 <style>
- .greeting-picker{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0;overflow:hidden}
- .greeting-options{display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;max-height:104px;overflow-y:auto;scrollbar-width:none}
- .greeting-options::-webkit-scrollbar{display:none}
- .greeting-option{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 14px;border:0;border-radius:12px;background:var(--muted);color:var(--muted-foreground);font:inherit;font-size:13px;cursor:pointer;transition:background .15s,color .15s}
- .greeting-option:hover{background:var(--accent);color:var(--foreground)}
- .greeting-option.selected{background:var(--primary);color:var(--primary-foreground)}
- .greeting-option.selected:hover{background:color-mix(in srgb,var(--primary) 85%,var(--card))}
- .greeting-option:disabled{opacity:.6;cursor:wait}
- .greeting-preview{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-radius:16px;background:var(--muted);padding:20px}
- .greeting-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;margin-bottom:12px;font-size:12px;font-weight:500;color:var(--muted-foreground)}
- .greeting-random-hint{font-weight:400;font-size:11px}
- .greeting-copy{min-height:0;max-height:min(38dvh,320px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.9}
- .greeting-copy::-webkit-scrollbar{display:none}
- @media(max-width:640px){.greeting-preview{padding:16px}.greeting-options{gap:6px}.greeting-option{padding:8px 12px}}
- @media(max-height:600px){.greeting-picker{gap:12px}.greeting-preview{padding:14px}.greeting-copy{max-height:24dvh}.greeting-options{max-height:96px}}
- @media(prefers-reduced-motion:reduce){.greeting-option{transition:none}}
+  .greeting-picker { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; overflow: hidden; }
+  .greeting-options { display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0; max-height: 104px; overflow-y: auto; scrollbar-width: none; }
+  .greeting-options::-webkit-scrollbar { display: none; }
+  .greeting-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .greeting-option:hover { background: var(--accent); color: var(--foreground); }
+  .greeting-option.selected { background: var(--selection-paper); color: var(--selection-ink); font-weight: 600; }
+  .greeting-option.selected:hover { background: color-mix(in srgb, var(--selection-ink) 16%, var(--card)); }
+  .greeting-option:disabled { opacity: .6; cursor: wait; }
+  .greeting-preview {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--muted);
+    padding: 20px;
+  }
+  .greeting-preview-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    margin-bottom: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .greeting-random-hint { font-weight: 400; font-size: 12px; }
+  .greeting-copy {
+    min-height: 0;
+    max-height: min(38dvh, 320px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .greeting-copy::-webkit-scrollbar { display: none; }
+  @media (max-width: 640px) {
+    .greeting-preview { padding: 16px; }
+  }
+  @media (max-height:600px) {
+    .greeting-picker { gap: 12px; }
+    .greeting-preview { padding: 12px; }
+    .greeting-copy { max-height: 24dvh; }
+    .greeting-options { max-height: 96px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .greeting-option { transition: none; }
+  }
 </style>

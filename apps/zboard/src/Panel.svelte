@@ -1,5 +1,5 @@
 <script lang="ts">
- import { pageMotion } from "@hasbai/ui/motion";
+  import { pageMotion } from "@hasbai/ui/motion";
   import { onMount } from "svelte";
   import { Button } from "@hasbai/ui/button";
   import {
@@ -77,7 +77,7 @@
       {#each nav.filter((n) => me?.admin || n.id === "subscription") as item}<a
           href={"#" + item.id}
           aria-current={page === item.id ? "page" : undefined}
-          ><item.icon size={18} aria-hidden="true" />{item.name}</a
+          ><item.icon size={16} aria-hidden="true" />{item.name}</a
         >{/each}
     </nav>
     <div class="sidebar-bottom">

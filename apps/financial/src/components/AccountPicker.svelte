@@ -112,7 +112,7 @@
             variant="outline"
             class={[
               "h-auto min-h-12 min-w-0 flex-1 justify-between whitespace-normal text-left",
-              compact && "rounded-xl border-transparent bg-transparent px-3",
+              compact && "border-transparent bg-transparent px-2",
               compact && !chosen && "border-profit/40 bg-profit/5 text-profit",
             ]}
             ><span class="min-w-0 break-words"
@@ -138,7 +138,7 @@
           event.preventDefault();
           document.getElementById(id)?.focus({ preventScroll: true });
         }}
-        class="mobile-panel form-sheet flex h-[min(600px,85dvh)] flex-col gap-0 p-0 sm:max-w-md sm:rounded-3xl"
+        class="mobile-panel form-sheet flex h-[min(600px,85dvh)] flex-col gap-0 p-0 sm:max-w-md"
       >
         <Dialog.Header
           class="mobile-panel-header flex-row items-center gap-2 border-b px-4 py-3 text-left"
@@ -210,7 +210,7 @@
                     onSelect={() => (group = item.key)}
                     class="min-h-14 gap-3 whitespace-normal"
                     ><span class="min-w-0 flex-1 break-words">{item.label}</span
-                    ><span class="text-muted-foreground"
+                    ><span class="text-muted-foreground tabular-nums"
                       >{orderedAccounts.filter((a) => key(a) === item.key)
                         .length}</span
                     ><ChevronRight
@@ -242,7 +242,7 @@
               <Button
                 bind:ref={createButton}
                 variant="outline"
-                class="w-full rounded-xl"
+                class="w-full"
                 onclick={beginCreate}
                 ><Plus aria-hidden="true" />新增{createNoun}</Button
               >

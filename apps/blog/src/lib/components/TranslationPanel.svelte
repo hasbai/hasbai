@@ -25,12 +25,11 @@
   } = $props();
 </script>
 
-<div class="space-y-3 rounded-xl border p-4">
+<div class="space-y-3 rounded-xl border bg-card p-4">
   <label class="field" for="content-locale"
     >{t("内容语言")}
     <select
       id="content-locale"
-      class="min-h-11 rounded-md border bg-background px-2"
       value={locale}
       disabled={busy}
       onchange={(e) => {
@@ -51,11 +50,10 @@
       >{t("翻译来源")}
       <select
         id="translation-source"
-        class="min-h-11 rounded-md border bg-background px-2"
         bind:value={source}
         disabled={busy}
       >
-        {#each translations as translation}<option value={translation.locale}
+        {#each translations as translation}<option lang={translation.locale} value={translation.locale}
             >{languageName(translation.locale)}</option
           >{/each}
       </select>

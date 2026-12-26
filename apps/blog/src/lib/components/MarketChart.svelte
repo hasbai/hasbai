@@ -541,7 +541,7 @@
   .chart-legend {
     position: absolute;
     z-index: 5;
-    top: 10px;
+    top: 12px;
     left: 12px;
     right: 68px;
     pointer-events: none;
@@ -549,7 +549,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--muted-foreground);
   }
@@ -558,36 +558,36 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 4px 10px;
+    padding: 4px 8px;
     border-radius: 8px;
-    background: color-mix(in srgb, var(--card) 86%, transparent);
-    backdrop-filter: blur(8px);
-    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    background: var(--card);
+    border: 1px solid var(--border);
   }
   .ohlc-group strong {
     color: var(--foreground);
     font-weight: 500;
   }
   .ohlc-group .up {
-    color: #16a34a;
+    color: #14733b;
   }
   :global(.dark) .ohlc-group .up {
     color: #34d399;
   }
   .ohlc-group .down {
-    color: #dc2626;
+    color: #b91c1c;
   }
   :global(.dark) .ohlc-group .down {
     color: #f87171;
   }
   .hover-sigs {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 4px;
   }
   .sig-pill {
     padding: 2px 6px;
-    border-radius: 999px;
-    font-size: 10px;
+    border-radius: var(--radius);
+    font-size: 11px;
     font-weight: 600;
     color: var(--sig-color);
     background: color-mix(in srgb, var(--sig-color) 14%, var(--card));
@@ -598,10 +598,14 @@
       height: 340px;
     }
     .chart-legend {
-      top: 6px;
-      left: 6px;
-      right: 54px;
-      font-size: 10px;
+      top: 8px;
+      left: 8px;
+      right: 56px;
+      font-size: 11px;
+    }
+    .ohlc-group {
+      gap: 4px;
+      padding-inline: 4px;
     }
     .vol {
       display: none;

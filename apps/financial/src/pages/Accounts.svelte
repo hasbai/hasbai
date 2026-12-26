@@ -70,10 +70,10 @@
 </script>
 
 <div class="page">
-  <div class="page-heading pr-12">
+  <div class="page-heading">
     <div class="flex items-center gap-2">
       <Button href="/settings" variant="ghost" size="icon" aria-label="返回设置"
-        ><ArrowLeft aria-hidden="true" /></Button
+        ><ArrowLeft class="size-5" aria-hidden="true" /></Button
       >
       <h1>科目设置</h1>
     </div>
@@ -93,32 +93,35 @@
     <div class="space-y-3">
       {#each groups as group (group.type)}
         <details
-          class="group/category rounded-2xl border bg-card"
+          class="group/category finance-card"
           open={search.trim() ? true : undefined}
         >
           <summary
-            class="flex min-h-14 cursor-pointer list-none items-center gap-3 p-4 [&::-webkit-details-marker]:hidden"
+            class="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-(--radius-panel) px-4 py-3 hover:bg-accent/50 [&::-webkit-details-marker]:hidden"
           >
             <ChevronRight
-              class="size-5 shrink-0 transition-transform group-open/category:rotate-90"
+              class="size-4 shrink-0 text-muted-foreground transition-transform group-open/category:rotate-90"
               aria-hidden="true"
             />
-            <span class="font-mono text-muted-foreground">{group.code}</span>
-            <span class="flex-1 font-semibold">{group.type}</span><Badge
-              variant="secondary">{group.count}</Badge
+            <span class="font-mono text-sm text-muted-foreground"
+              >{group.code}</span
+            >
+            <span class="flex-1 font-semibold">{group.type}</span><span
+              class="text-sm text-muted-foreground tabular-nums"
+              >{group.count}</span
             >
           </summary>
-          <div class="space-y-2 border-t p-3">
+          <div class="space-y-2 border-t p-2">
             {#each group.subtypes as subtype (subtype.name)}
               <details
-                class="group/subtype rounded-xl bg-muted/40"
+                class="group/subtype rounded-lg bg-muted/50"
                 open={search.trim() ? true : undefined}
               >
                 <summary
-                  class="flex min-h-14 cursor-pointer list-none items-center gap-3 px-3 py-2 [&::-webkit-details-marker]:hidden"
+                  class="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted [&::-webkit-details-marker]:hidden"
                 >
                   <ChevronRight
-                    class="size-4 shrink-0 transition-transform group-open/subtype:rotate-90"
+                    class="size-4 shrink-0 text-muted-foreground transition-transform group-open/subtype:rotate-90"
                     aria-hidden="true"
                   />
                   <span class="font-mono text-sm text-muted-foreground"
@@ -126,12 +129,14 @@
                   >
                   <span class="min-w-0 flex-1 font-medium wrap-anywhere"
                     >{subtype.name}</span
-                  ><Badge variant="outline">{subtype.items.length}</Badge>
+                  ><span class="text-sm text-muted-foreground tabular-nums"
+                    >{subtype.items.length}</span
+                  >
                 </summary>
                 <div class="divide-y border-t">
                   {#each subtype.items as account (account.id)}
                     <button
-                      class="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted"
+                      class="flex min-h-14 w-full items-center gap-2 px-3 py-3 text-left last:rounded-b-lg hover:bg-muted"
                       onclick={() => edit(account)}
                     >
                       <span class="font-mono text-sm text-muted-foreground"
@@ -141,6 +146,7 @@
                         >{account.name}</span
                       >
                       {#if account.type === "资产" && account.subtype === "现金及等价物"}<Badge
+                          class="border-asset/20 bg-asset/5 text-asset"
                           variant="outline">现金范围</Badge
                         >{/if}
                       <ChevronRight
@@ -162,8 +168,7 @@
   onclick={add}
   aria-label="新增科目"
   disabled={query.isPending || !!query.error}
-  class="mobile-create fixed right-5 bottom-[calc(88px+env(safe-area-inset-bottom))] z-20 h-16 w-16 rounded-full p-0 shadow-lg md:right-10 md:bottom-8"
-  ><Plus class="size-7" aria-hidden="true" /></Button
+  class="mobile-create p-0"><Plus class="size-7" aria-hidden="true" /></Button
 >
 <Dialog.Root
   {open}

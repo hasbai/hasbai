@@ -9,8 +9,10 @@
   );
   let maximum = $derived(Math.max(1, ...values));
   let minimum = $derived(Math.min(0, ...values));
+  const axisWidth = 56;
+  let plotWidth = $derived(Math.max(1, width - axisWidth - 16));
   const x = (i: number) =>
-    46 + (i * Math.max(1, width - 62)) / Math.max(1, data.length - 1);
+    axisWidth + (i * plotWidth) / Math.max(1, data.length - 1);
   const y = (value: number) =>
     16 + ((maximum - value) / (maximum - minimum)) * 156;
   const points = (key: "income" | "expense") =>
@@ -24,7 +26,7 @@
   let labelIndices = $derived.by(() => {
     const segments = Math.max(
       1,
-      Math.min(data.length - 1, Math.floor((width - 62) / 64)),
+      Math.min(data.length - 1, Math.floor(plotWidth / 64)),
     );
     return new Set(
       Array.from({ length: segments + 1 }, (_, i) =>
@@ -34,7 +36,7 @@
   });
 </script>
 
-<div class="space-y-3" bind:clientWidth={width}>
+<div class="space-y-3 tabular-nums" bind:clientWidth={width}>
   <div class="flex justify-between text-xs text-muted-foreground">
     <span>¥</span>
     <div class="flex gap-4">
@@ -55,7 +57,7 @@
   >
     {#each ticks as value}
       <line
-        x1="46"
+        x1={axisWidth}
         x2={width - 16}
         y1={y(value)}
         y2={y(value)}
@@ -63,7 +65,7 @@
         stroke-dasharray="3 3"
       />
       <text
-        x="38"
+        x={axisWidth - 8}
         y={y(value) + 4}
         text-anchor="end"
         font-size="12"
@@ -71,7 +73,7 @@
       >
     {/each}
     {#if minimum < 0}<line
-        x1="46"
+        x1={axisWidth}
         x2={width - 16}
         y1={y(0)}
         y2={y(0)}
@@ -121,31 +123,28 @@
   </svg>
   <details class="text-sm">
     <summary
-      class="min-h-12 cursor-pointer content-center py-3 text-muted-foreground"
+      class="min-h-12 cursor-pointer content-center py-3 text-muted-foreground hover:text-foreground"
       >查看每日趋势明细</summary
     >
     <div class="overflow-x-auto">
-      <table class="w-full table-fixed text-left text-xs sm:text-sm">
-        <thead
-          ><tr><th class="w-[30%] py-2">日期</th><th>收入</th><th>支出</th></tr
-          ></thead
-        ><tbody
-          >{#each data as d}<tr class="border-t"
-              ><td class="py-2"
+      <table class="report-table">
+        <thead><tr><th>日期</th><th>收入</th><th>支出</th></tr></thead><tbody
+          >{#each data as d}<tr
+              ><td
                 ><a
-                  class="inline-flex min-h-12 min-w-12 items-center text-primary underline"
+                  class="text-primary underline underline-offset-4"
                   href={dayLink(d.date)}
                   aria-label={d.date}>{d.date.slice(5).replace("-", "/")}</a
                 ></td
               ><td class="money"
                 ><a
-                  class="inline-flex min-h-12 min-w-12 items-center break-all"
+                  class="justify-end hover:underline hover:underline-offset-4"
                   href={dayLink(d.date, { account_type: "收入" })}
                   >{money(d.income)}</a
                 ></td
               ><td class="money"
                 ><a
-                  class="inline-flex min-h-12 min-w-12 items-center break-all"
+                  class="justify-end hover:underline hover:underline-offset-4"
                   href={dayLink(d.date, { account_type: "支出" })}
                   >{money(d.expense)}</a
                 ></td

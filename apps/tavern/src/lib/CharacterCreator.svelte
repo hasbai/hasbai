@@ -5,7 +5,7 @@
  import { Input } from '@hasbai/ui/input';
  import { Notice } from '@hasbai/ui/notice';
  import * as Dialog from '@hasbai/ui/dialog';
- import { Check, Sparkles, UserRound, BookOpen, MessageCircle, Plus, Trash2, Undo2, Upload } from '@lucide/svelte';
+ import { Check, PenLine, ImagePlus, UserRound, BookOpen, MessageCircle, Plus, Trash2, Undo2, Upload } from '@lucide/svelte';
  import { CHARACTER_FIELDS, characterCard, characterDraft, emptyCharacterDraft, generatedCharacterCard, validateCharacterDraft, type CharacterDraft, type CharacterField } from '../../shared/character-draft';
  import type { Character, JsonObject } from '../../shared/types';
  import { avatarImage, MAX_AVATAR_BYTES } from '../../shared/avatar';
@@ -82,7 +82,7 @@
  <section class="creator-ai">
   <label class="sr-only" for="character-brief">角色构想</label>
   <textarea id="character-brief" rows="2" bind:value={brief} disabled={locked} placeholder="角色构想"></textarea>
-  <div class="creator-ai-actions"><Button type="button" variant="outline" onclick={generate} disabled={locked || !canGenerate}><span aria-hidden="true">{#if generating}<Spinner/>{:else}<Sparkles size={16}/>{/if}</span>AI 生成</Button></div>
+  <div class="creator-ai-actions"><Button type="button" variant="outline" onclick={generate} disabled={locked || !canGenerate}><span aria-hidden="true">{#if generating}<Spinner/>{:else}<PenLine size={16}/>{/if}</span>AI 生成</Button></div>
  </section>
  <fieldset disabled={locked} class="creator-fields">
   <section class="creator-section">
@@ -91,14 +91,14 @@
     <div class="creator-avatar">{#if previews.avatar}<img src={previews.avatar} alt="角色头像" width="80" height="80"/>{:else if character}<Avatar imageId={character.avatarImageId} name={character.name}/>{:else}<UserRound size={28} aria-hidden="true"/>{/if}</div>
     <div class="creator-identity-main">
      <div class="field"><label for="character-name">角色名称</label><Input id="character-name" bind:value={draft.name}/></div>
-     <div class="creator-avatar-actions"><label class="image-upload"><Upload size={16} aria-hidden="true"/>上传头像<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传头像" onchange={event=>uploadImage(event,'avatar')}/></label><Button type="button" variant="outline" disabled={locked||![imagePrompt,draft.name,draft.description].some(text=>text.trim())} onclick={()=>generateImage('avatar')}><span aria-hidden="true">{#if generatingImage==='avatar'}<Spinner/>{:else}<Sparkles size={16}/>{/if}</span>AI 生成头像</Button>{#if images.avatar}<Button type="button" variant="ghost" onclick={()=>images={...images,avatar:undefined}}>撤销头像</Button>{/if}</div>
+     <div class="creator-avatar-actions"><label class="image-upload"><Upload size={16} aria-hidden="true"/>上传头像<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传头像" onchange={event=>uploadImage(event,'avatar')}/></label><Button type="button" variant="outline" disabled={locked||![imagePrompt,draft.name,draft.description].some(text=>text.trim())} onclick={()=>generateImage('avatar')}><span aria-hidden="true">{#if generatingImage==='avatar'}<Spinner/>{:else}<ImagePlus size={16}/>{/if}</span>AI 生成头像</Button>{#if images.avatar}<Button type="button" variant="ghost" onclick={()=>images={...images,avatar:undefined}}>撤销头像</Button>{/if}</div>
     </div>
    </div>
    <section class="creator-portrait-card">
     <div class="creator-portrait">{#if previews.portrait||portrait.url}<img src={previews.portrait||portrait.url} alt="角色立绘" decoding="async"/>{:else}<span>尚无立绘</span>{/if}</div>
     <div class="creator-portrait-meta">
      <h3>立绘</h3>
-     <div class="creator-avatar-actions"><label class="image-upload"><Upload size={16} aria-hidden="true"/>上传立绘<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传立绘" onchange={event=>uploadImage(event,'portrait')}/></label><Button type="button" variant="outline" disabled={locked||![imagePrompt,draft.name,draft.description].some(text=>text.trim())} onclick={()=>generateImage('portrait')}><span aria-hidden="true">{#if generatingImage==='portrait'}<Spinner/>{:else}<Sparkles size={16}/>{/if}</span>AI 生成立绘</Button>{#if images.portrait}<Button type="button" variant="ghost" onclick={()=>images={...images,portrait:undefined}}>撤销立绘</Button>{/if}</div>
+     <div class="creator-avatar-actions"><label class="image-upload"><Upload size={16} aria-hidden="true"/>上传立绘<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传立绘" onchange={event=>uploadImage(event,'portrait')}/></label><Button type="button" variant="outline" disabled={locked||![imagePrompt,draft.name,draft.description].some(text=>text.trim())} onclick={()=>generateImage('portrait')}><span aria-hidden="true">{#if generatingImage==='portrait'}<Spinner/>{:else}<ImagePlus size={16}/>{/if}</span>AI 生成立绘</Button>{#if images.portrait}<Button type="button" variant="ghost" onclick={()=>images={...images,portrait:undefined}}>撤销立绘</Button>{/if}</div>
     </div>
    </section>
    <div class="field"><label for="image-prompt">图片描述</label><Input id="image-prompt" bind:value={imagePrompt} maxlength={1800} placeholder="留空时使用人物设定"/></div>
@@ -109,7 +109,7 @@
     {#each section.fields as key}<div class="field"><label for={`character-${key}`}>{CHARACTER_FIELDS[key].label}</label><textarea id={`character-${key}`} bind:value={draft[key]} rows={key === 'description' || key === 'first_mes' ? 4 : 3}></textarea></div>{/each}
     {#if section.title === '开场与对白'}
      <div class="creator-alternates"><div class="creator-section-heading"><h3>备选开场白</h3><Button type="button" variant="ghost" onclick={() => draft.alternate_greetings = [...draft.alternate_greetings, '']}><Plus size={16} aria-hidden="true"/>添加</Button></div>
-      {#each draft.alternate_greetings as _, i}<div class="creator-alternate"><label class="sr-only" for={`character-greeting-${i}`}>备选开场白 {i+1}</label><textarea id={`character-greeting-${i}`} bind:value={draft.alternate_greetings[i]} rows="3"></textarea><Button type="button" variant="ghost" aria-label={`删除备选开场白 ${i+1}`} onclick={() => draft.alternate_greetings = draft.alternate_greetings.filter((_, index) => index !== i)}><Trash2 size={16}/></Button></div>{/each}
+      {#each draft.alternate_greetings as _, i}<div class="creator-alternate"><label class="sr-only" for={`character-greeting-${i}`}>备选开场白 {i+1}</label><textarea id={`character-greeting-${i}`} bind:value={draft.alternate_greetings[i]} rows="3"></textarea><Button type="button" variant="ghost" size="icon" aria-label={`删除备选开场白 ${i+1}`} onclick={() => draft.alternate_greetings = draft.alternate_greetings.filter((_, index) => index !== i)}><Trash2 size={16}/></Button></div>{/each}
      </div>
     {/if}
    </section>

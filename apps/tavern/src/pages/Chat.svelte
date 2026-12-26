@@ -224,7 +224,7 @@
   {/if}
   {#if error&&!active}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}{#if loading}<LoadingPlaceholder layout="list"/>{/if}{#each visible as s(s.id)}<button class="conversation" aria-current={active?.id===s.id?'page':undefined} disabled={generating||busy} onclick={()=>select(s.id)}><strong>{s.title}</strong><span>{s.characterName}</span></button>{/each}{#if !loading&&!sessions.length}<div class="conversation-empty"><Button variant="outline" onclick={onlibrary}>选择角色</Button></div>{/if}</aside>
  <section class="chat-main" aria-label="角色对话">
-  {#if active}<header class="chat-header"><div class="chat-header-identity"><Button class="mobile-back" variant="ghost" aria-label="返回会话列表" disabled={generating} onclick={()=>mobileList=true}><ChevronLeft size={18}/></Button><span class="chat-character-avatar"><Avatar imageId={active.avatarImageId} name={active.characterName}/></span><div class="chat-header-title"><h2>{active.title}</h2>{#if active.title!==active.characterName}<span class="muted">{active.characterName}</span>{/if}</div></div><div class="chat-header-actions"><Button variant="ghost" aria-label="会话设置" disabled={generating||busy||!!active.generationId} onclick={openConfig}><SlidersHorizontal size={18}/></Button><Button variant="ghost" title="对话记录" aria-label="对话记录" disabled={generating||busy||!!active.generationId} onclick={()=>records='local'}><Archive size={18}/></Button><Button variant="ghost" aria-label="删除会话" disabled={generating||busy||!!active.generationId} onclick={()=>deleteOpen=true}><Trash2 size={18}/></Button></div></header>
+  {#if active}<header class="chat-header"><div class="chat-header-identity"><Button class="mobile-back" variant="ghost" size="icon" aria-label="返回会话列表" disabled={generating} onclick={()=>mobileList=true}><ChevronLeft size={18}/></Button><span class="chat-character-avatar"><Avatar imageId={active.avatarImageId} name={active.characterName}/></span><div class="chat-header-title"><h2>{active.title}</h2>{#if active.title!==active.characterName}<span class="muted">{active.characterName}</span>{/if}</div></div><div class="chat-header-actions"><Button variant="ghost" size="icon" aria-label="会话设置" disabled={generating||busy||!!active.generationId} onclick={openConfig}><SlidersHorizontal size={18}/></Button><Button variant="ghost" size="icon" title="对话记录" aria-label="对话记录" disabled={generating||busy||!!active.generationId} onclick={()=>records='local'}><Archive size={18}/></Button><Button variant="ghost" size="icon" aria-label="删除会话" disabled={generating||busy||!!active.generationId} onclick={()=>deleteOpen=true}><Trash2 size={18}/></Button></div></header>
    {#if error}<Notice variant="error">{error}</Notice>{/if}
    <div class="chat-reading-area">
    {#if active.settings.characterBackground&&portraitUrl&&backgroundFailed!==portraitUrl}<img class="chat-portrait-background" src={portraitUrl} onerror={()=>backgroundFailed=portraitUrl} alt="" aria-hidden="true" style:opacity={active.settings.backgroundOpacity/100}/>{/if}
@@ -245,11 +245,11 @@
         {/if}
         {#if m.status!=='pending'}
          <div class="message-tools" class:user-tools={m.role==='user'}>
-          {#if m.role==='assistant'&&m.content}<Button variant="ghost" aria-label={copied===m.id?'已复制回复':'复制回复'} onclick={()=>copyMessage(m)}>{#if copied===m.id}<Check size={16} aria-hidden="true"/>{:else}<Copy size={16} aria-hidden="true"/>{/if}</Button>{/if}
-          <Button class="message-edit" variant="ghost" aria-label={`编辑第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>{editMessage=m;editText=m.content;edit=true;}}><Pencil size={16} aria-hidden="true"/></Button>
-          <Button variant="ghost" aria-label={`删除第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>{deleteMessage=m;messageDeleteOpen=true;}}><Trash2 size={16} aria-hidden="true"/></Button>
+          {#if m.role==='assistant'&&m.content}<Button variant="ghost" size="icon" aria-label={copied===m.id?'已复制回复':'复制回复'} onclick={()=>copyMessage(m)}>{#if copied===m.id}<Check size={16} aria-hidden="true"/>{:else}<Copy size={16} aria-hidden="true"/>{/if}</Button>{/if}
+          <Button class="message-edit" variant="ghost" size="icon" aria-label={`编辑第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>{editMessage=m;editText=m.content;edit=true;}}><Pencil size={16} aria-hidden="true"/></Button>
+          <Button variant="ghost" size="icon" aria-label={`删除第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>{deleteMessage=m;messageDeleteOpen=true;}}><Trash2 size={16} aria-hidden="true"/></Button>
           {#if m.role==='user'||m.role==='assistant'}
-           <Button variant="ghost" aria-label={m.id===messages.at(-1)?.id?'重新生成':`重新生成第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>send(true,undefined,m)}><RefreshCw size={16} aria-hidden="true"/></Button>
+           <Button variant="ghost" size="icon" aria-label={m.id===messages.at(-1)?.id?'重新生成':`重新生成第 ${m.ordinal+1} 条消息`} disabled={generating||busy||!!active.generationId} onclick={()=>send(true,undefined,m)}><RefreshCw size={16} aria-hidden="true"/></Button>
           {/if}
          </div>
         {/if}
@@ -273,9 +273,9 @@
      <label class="sr-only" for="message-input">发送消息</label>
      <textarea id="message-input" bind:this={input} bind:value={text} placeholder="写下你的行动或对白…" rows="1" maxlength={24000} disabled={(busy&&!generating)||!!queued} role="combobox" aria-expanded={commandOpen&&availableCommands.length>0} aria-controls="composer-commands" aria-autocomplete="list" aria-activedescendant={commandIndex>=0&&availableCommands[commandIndex]?`command-${availableCommands[commandIndex].id}`:undefined} onfocus={()=>{commandOpen=true;commandIndex=-1;}} onclick={()=>commandOpen=true} oninput={()=>{commandOpen=text.trim().startsWith('/')||!text.trim();commandIndex=-1;}} onblur={e=>{if(!(e.relatedTarget instanceof HTMLElement)||!e.relatedTarget.closest('.command-menu'))commandOpen=false;}} oncompositionstart={()=>composing=true} oncompositionend={()=>composing=false} onkeydown={keydown}></textarea>
      {#if context}<Popover.Root><Popover.Trigger class={percent!==null&&percent>=90?'context-trigger context-warn':'context-trigger'} aria-label="上下文占用"><span class="context-ring" aria-hidden="true" style={`--usage:${Math.min(100,percent??0)}%`}></span><span>{percent===null?'—':percent+'%'}</span></Popover.Trigger><Popover.Content trapFocus={false} side="top" align="end" class="context-details" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>{if(document.activeElement===input)e.preventDefault();}}><Popover.Title role="heading" aria-level={2}>上下文占用</Popover.Title><p class="context-count">{usedTokens.toLocaleString()} / {context.contextTokens?.toLocaleString()??'—'} tokens</p></Popover.Content></Popover.Root>{/if}
-     {#if canSendNext}<Button class="composer-submit" type="submit" aria-label="发送"><ArrowUp size={22} strokeWidth={2} aria-hidden="true"/></Button>{/if}
+     {#if canSendNext}<Button class="composer-submit" type="submit" aria-label="发送"><ArrowUp class="size-5" size={20} aria-hidden="true"/></Button>{/if}
      {#if generating||active.generationId}<Button class="composer-submit" type="button" aria-label="停止" onclick={stop}><Square size={18} fill="currentColor" aria-hidden="true"/></Button>
-     {:else}<Button class="composer-submit" type="submit" aria-label="发送" disabled={!text.trim()||busy}><ArrowUp size={22} strokeWidth={2} aria-hidden="true"/></Button>{/if}
+     {:else}<Button class="composer-submit" type="submit" aria-label="发送" disabled={!text.trim()||busy}><ArrowUp class="size-5" size={20} aria-hidden="true"/></Button>{/if}
     </div>
 
     </div>
@@ -295,6 +295,5 @@
 
 <style>
  .record-actions {display:flex;align-items:center;gap:4px;}
- .record-actions :global(button) {width:44px;border:0;}
  .conversation-list :global(.archive-toggle) {width:100%;justify-content:flex-start;margin-bottom:8px;}
 </style>

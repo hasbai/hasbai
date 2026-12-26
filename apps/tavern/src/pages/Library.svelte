@@ -4,7 +4,7 @@
  import { Notice } from '@hasbai/ui/notice';
  import { onMount } from 'svelte';
  import { Button } from '@hasbai/ui/button'; import { Input } from '@hasbai/ui/input'; import * as Dialog from '@hasbai/ui/dialog';
- import { Plus, Upload, MessageCircle, Download, Trash2 } from '@lucide/svelte';
+ import { Plus, Upload, MessageCircle, Download, Trash2, Search, ArrowUpRight } from '@lucide/svelte';
  import type { Api, CharacterImageDrafts } from '../lib/api'; import type { Character, JsonObject } from '../../shared/types'; import { parseCard } from '../../shared/cards';
  import Avatar from '../lib/Avatar.svelte'; import Confirm from '../lib/Confirm.svelte';
  import GreetingPicker from '../lib/GreetingPicker.svelte';
@@ -24,17 +24,46 @@
  async function remove(){if(!deleting)return;busy=true;try{await api.request('characters/'+deleting.id,'DELETE');deleting=undefined;deleteOpen=false;detail=undefined;await load();}catch(e){error=(e as Error).message;}finally{busy=false;}}
  trackLoading(()=>loading||busy);
 </script>
-<header class="page-head"><div><h1>角色库 <span class="count">{cards.length}</span></h1></div><div class="actions"><Button variant="outline" disabled={busy} onclick={()=>input.click()}><Upload size={16}/>导入</Button><Button onclick={create}><Plus size={16}/>创建角色</Button></div></header>
-<input class="sr-only" tabindex="-1" bind:this={input} type="file" accept=".json,.png,.charx" aria-label="导入角色卡" onchange={upload}/>
-<label class="search-label" for="library-search">搜索角色</label><Input id="library-search" class="library-search" bind:value={query} placeholder="角色、作者或标签"/>
-{#if error}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}
-{#if loading}<LoadingPlaceholder layout="cards"/>{:else if !error&&!filtered.length}<div class="empty"><MessageCircle size={32}/><h2>{query?'没有匹配的角色':'角色库为空'}</h2><Button variant="outline" onclick={()=>input.click()}>导入角色卡</Button></div>{:else if !error}<div class="card-grid">{#each filtered as c(c)}<article class="character-card"><button class="card-main" disabled={busy} onclick={()=>show(c)}><Avatar imageId={c.avatarImageId} name={c.name}/><div class="card-title"><h2>{c.name}</h2><span class="muted">{c.creator||'未署名'}</span></div><p class="description">{c.description}</p><div class="tags"><span>{c.format}</span>{#each c.tags.slice(0,3) as tag}<span>{tag}</span>{/each}</div></button><Button variant="outline" disabled={busy} onclick={()=>chooseGreeting(c)}><MessageCircle size={16}/>开始对话</Button></article>{/each}</div>{/if}
+<div class="library-page">
+ <header class="page-head">
+  <h1>角色库 <span class="count">{cards.length}</span></h1>
+  <div class="actions">
+   <Button variant="ghost" disabled={busy} onclick={()=>input.click()}><Upload size={16}/>导入</Button>
+   <Button onclick={create}><Plus size={16}/>创建角色</Button>
+  </div>
+ </header>
+ <input class="sr-only" tabindex="-1" bind:this={input} type="file" accept=".json,.png,.charx" aria-label="导入角色卡" onchange={upload}/>
+ <label class="library-search" for="library-search">
+  <Search size={18} aria-hidden="true"/><span class="sr-only">搜索角色</span>
+  <Input id="library-search" bind:value={query} placeholder="角色、作者或标签"/>
+ </label>
+ {#if error}<Notice variant="error">{error}<Button variant="outline" onclick={load}>重试</Button></Notice>{/if}
+ {#if loading}
+  <LoadingPlaceholder layout="cards"/>
+ {:else if !error && !filtered.length}
+  <div class="empty"><MessageCircle size={32}/><h2>{query?'没有匹配的角色':'角色库为空'}</h2><Button variant="outline" onclick={()=>input.click()}>导入角色卡</Button></div>
+ {:else if !error}
+  <div class="library-grid">
+   {#each filtered as c (c.id)}
+    <article class="library-entry" data-cover={c.name.charCodeAt(0) % 4}>
+     <button class="card-main" disabled={busy} onclick={()=>show(c)}>
+      <Avatar imageId={c.avatarImageId} name={c.name}/>
+      <div class="card-title"><h2>{c.name}</h2><span class="muted">{c.creator||'未署名'}</span></div>
+      <span class="description">{c.description}</span>
+      <span class="tags"><span>{c.format}</span>{#each c.tags.slice(0,3) as tag}<span>{tag}</span>{/each}</span>
+     </button>
+     <Button variant="ghost" disabled={busy} onclick={()=>chooseGreeting(c)}>开始对话<ArrowUpRight size={16} aria-hidden="true"/></Button>
+    </article>
+   {/each}
+  </div>
+ {/if}
+</div>
 <Dialog.Root open={!!detail||editor} onOpenChange={(open)=>{if(busy)return;if(!open){detail=undefined;editor=false;}}}><Dialog.Content class="creator-dialog" bind:ref={characterDialog} showCloseButton={!busy} onOpenAutoFocus={(event)=>{event.preventDefault();characterDialog?.focus({preventScroll:true});}}>
  {#key detail?.id}
  <CharacterCreator {api} character={detail} onsave={saveCreated} oncancel={()=>{editor=false;detail=undefined;}}>
   {#snippet actions()}
    {#if detail}
-    <div class="actions"><Button type="button" variant="outline" aria-label="导出角色 JSON" onclick={()=>api.download('characters/'+detail!.id+'/export',detail!.name+'.json').catch(e=>error=e.message)}><Download size={16}/></Button><Button type="button" variant="outline" aria-label="导出原文件" onclick={()=>api.download('characters/'+detail!.id+'/export?original=true',detail!.originalFilename||detail!.name+'.json').catch(e=>error=e.message)}><Download size={16}/><span>原卡</span></Button><Button type="button" variant="outline" aria-label="删除角色" onclick={()=>{deleting=detail;deleteOpen=true;}}><Trash2 size={16}/></Button></div>
+    <div class="actions"><Button type="button" variant="outline" size="icon" aria-label="导出角色 JSON" onclick={()=>api.download('characters/'+detail!.id+'/export',detail!.name+'.json').catch(e=>error=e.message)}><Download size={16}/></Button><Button type="button" variant="outline" aria-label="导出原文件" onclick={()=>api.download('characters/'+detail!.id+'/export?original=true',detail!.originalFilename||detail!.name+'.json').catch(e=>error=e.message)}><Download size={16}/><span>原卡</span></Button><Button type="button" variant="ghost" size="icon" aria-label="删除角色" onclick={()=>{deleting=detail;deleteOpen=true;}}><Trash2 size={16}/></Button></div>
    {/if}
   {/snippet}
  </CharacterCreator>

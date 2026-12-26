@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --radius: 0.75rem;
   --background: oklch(0.98 0 0);
   --foreground: oklch(0.2 0 0);

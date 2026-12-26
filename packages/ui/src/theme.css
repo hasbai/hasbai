@@ -1,6 +1,6 @@
 @custom-variant dark (&:is(.dark *));
 @theme inline {
-  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -45,8 +45,16 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+:root {
+  --radius-control: 0.5rem;
+  --radius-panel: 1rem;
+}
+
 /* Keep keyboard focus on one contour, without an outer ring or gap. */
 @layer base {
+  :where(:lang(zh)) { line-break: strict; }
+  :where(svg.lucide) { stroke-width: 1.65; }
+
   :where(a, button, input, textarea, select, summary, [contenteditable="true"], [role="button"], [role="switch"]):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
@@ -61,8 +69,8 @@
 
 /* Shared interaction timing for every application. */
 @media (prefers-reduced-motion: no-preference) {
- :where(button,a,input,textarea,select,summary){transition-property:color,background-color,border-color,box-shadow,opacity;transition-duration:150ms;transition-timing-function:ease-out}
- :where(button,[role="button"]):active:not(:disabled){scale:.97;transition:scale 80ms ease-out}
+ :where(button,a,input,textarea,select,summary){transition-property:color,background-color,border-color,box-shadow,opacity,scale;transition-duration:150ms;transition-timing-function:cubic-bezier(.22,1,.36,1)}
+ :where(button,[role="button"]):active:not(:disabled){scale:.98;transition-duration:80ms}
  :where(details[open])>:not(summary){animation:ui-reveal 160ms ease-out}
 }
 @keyframes ui-reveal{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}

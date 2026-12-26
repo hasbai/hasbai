@@ -4,7 +4,6 @@
   import { Button } from "@hasbai/ui/button";
   import { Input } from "@hasbai/ui/input";
   import { Textarea } from "@hasbai/ui/textarea";
-  import { Badge } from "@hasbai/ui/badge";
   import { Plus, ArrowLeft, Copy } from "@lucide/svelte";
   import { type Api, type Node, type User, type Template } from "../lib/types";
   import Confirm from "../lib/Confirm.svelte";
@@ -290,6 +289,7 @@
                 >{reveal ? "隐藏" : "显示"}</Button
               >{#if id}<Button
                   variant="outline"
+                  size="icon"
                   aria-label="复制节点密钥"
                   onclick={copy}><Copy /></Button
                 >{/if}
@@ -426,9 +426,10 @@
       <div class="save-bar">
         {#if id}<Button
             variant="destructive"
+            class="mr-auto"
             disabled={busy}
             onclick={() => (confirm = true)}>删除节点</Button
-          >{/if}<Button variant="outline" disabled={busy} onclick={back}
+          >{/if}<Button variant="ghost" disabled={busy} onclick={back}
           >取消</Button
         ><Button type="submit" disabled={busy}
           >{busy ? "处理中…" : "保存节点"}</Button
@@ -438,9 +439,9 @@
     {#if id}<section class="panel">
         <div class="panel-head">
           <h2>分配用户</h2>
-          <Badge variant="secondary">{assigned.length}</Badge>
+          <span class="count">{assigned.length}</span>
         </div>
-        <div class="panel-body">
+        <div class="bindings">
           {#each users as u}<div class="binding">
               <div class="wrap">
                 <h3>{u.email}</h3>
@@ -476,19 +477,19 @@
     <div class="table-scroll">
       <table class="rows">
         <thead
-          ><tr><th>节点</th><th>状态</th><th>用户</th><th>操作</th></tr></thead
+          ><tr><th>节点</th><th>状态</th><th class="numeric">用户</th><th>操作</th></tr></thead
         ><tbody
           >{#each filtered as n}<tr
               ><td
                 ><strong>{n.name}</strong>
                 <div class="muted">{n.node_type.toUpperCase()}</div></td
               ><td
-                ><Badge variant={n.enabled ? "secondary" : "outline"}
-                  >{n.enabled ? "启用" : "停用"}</Badge
+                ><span class="state" class:enabled={n.enabled}
+                  >{n.enabled ? "启用" : "停用"}</span
                 ></td
-              ><td data-label="用户数">{n.user_count}</td><td
+              ><td class="numeric" data-label="用户数">{n.user_count}</td><td
                 ><Button
-                  variant="outline"
+                  variant="ghost"
                   disabled={busy}
                   onclick={() => edit(n)}
                   aria-label={"编辑节点 " + n.name}>编辑</Button

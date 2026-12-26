@@ -1,0 +1,143 @@
+/* Global preferences and the per-conversation editor share the same rows. */
+.settings-page {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.settings-page .page-head .actions { gap: 4px; color: var(--muted-foreground); }
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 16px;
+  padding-block: 20px;
+}
+.settings-section + .settings-section, .settings-save {
+  border-top: 1px solid var(--border);
+}
+.settings-section > p.muted { font-size: 13px; line-height: 1.6; }
+.section-heading, .section-heading > div, .thinking-label, .range-label,
+.thinking-row, .appearance-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.section-heading, .range-label, .thinking-row, .appearance-toggle-row {
+  justify-content: space-between;
+}
+.section-heading { flex-wrap: wrap; min-height: 28px; }
+.section-heading h2 { font-size: 16px; }
+.section-heading > div > svg { color: var(--selection-ink); }
+.section-heading button, .field-heading button { font-size: 13px; }
+.scope-badge, .range-value {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.settings-save { justify-content: flex-end; padding-block: 16px; }
+.settings-save button { padding-inline: 20px; }
+
+.appearance-section, .thinking-controls, .parameter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+.appearance-section, .thinking-controls { align-items: center; gap: 8px 24px; }
+.appearance-section .section-heading, .appearance-note { grid-column: 1 / -1; }
+.appearance-note { font-size: 13px; }
+.appearance-toggle-label { flex: 1; cursor: pointer; }
+.appearance-section .field { gap: 0; }
+.thinking-controls { padding-top: 8px; }
+.thinking-controls .field { flex-direction: row; align-items: center; justify-content: space-between; }
+.thinking-controls select { width: 50%; min-width: 84px; }
+.thinking-label svg { color: var(--muted-foreground); }
+
+/* The native checkbox and the template button have different state attributes. */
+.toggle-switch, .thinking-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.toggle-switch::before, .thinking-switch::before {
+  content: '';
+  position: absolute;
+  inset: 10px 2px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--foreground) 16%, var(--card));
+  transition: background-color 160ms ease-out;
+}
+.toggle-switch::after, .thinking-switch span {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 14px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  transition: transform 160ms ease-out, background-color 160ms ease-out;
+}
+.toggle-switch:checked::before, .thinking-switch[aria-checked=true]::before {
+  background: var(--primary);
+}
+.toggle-switch:checked::after, .thinking-switch[aria-checked=true] span {
+  transform: translateX(20px);
+  background: var(--primary-foreground);
+}
+.toggle-switch:enabled:not(:checked):hover::before, .thinking-switch:enabled[aria-checked=false]:hover::before { background: var(--selection-edge); }
+.toggle-switch:disabled, .thinking-switch:disabled { opacity: .5; cursor: not-allowed; }
+
+.parameter-field label, .range-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.parameter-field label { justify-content: space-between; flex-wrap: wrap; }
+.parameter-field input { font-variant-numeric: tabular-nums; }
+.range-field input[type=number] { width: 88px; flex: none; }
+.checkbox-row { display: flex; align-items: center; gap: 12px; min-height: 44px; overflow-wrap: anywhere; }
+.checkbox-row input { width: 18px; height: 18px; flex: none; }
+.checkbox-row .muted { margin-left: auto; white-space: nowrap; }
+
+[data-slot="dialog-content"].session-settings-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-width: 680px;
+  max-height: min(860px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 16px;
+}
+.session-settings-dialog .detail-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: 4px;
+}
+.session-settings-dialog form.detail-body { gap: 16px; }
+.session-settings-dialog .settings-section { padding-block: 16px; }
+.session-settings-dialog .parameter-grid, .session-settings-dialog .appearance-section { grid-template-columns: minmax(0, 1fr); }
+.session-settings-dialog .detail-body > * { flex-shrink: 0; }
+
+@media (max-width: 760px) {
+  .settings-section { padding-block: 16px; gap: 12px; }
+  .appearance-section, .thinking-controls, .parameter-grid { grid-template-columns: minmax(0, 1fr); }
+  .appearance-section { gap: 4px; }
+  .thinking-controls { padding-top: 8px; }
+  .parameter-field:not(:has(.range-field)) { flex-direction: row; align-items: center; justify-content: space-between; }
+  .parameter-field > input[type=number] { width: 88px; flex: none; }
+  .parameter-field label { gap: 4px 8px; }
+  .settings-save > button { width: 100%; }
+  .section-heading button { padding-inline: 8px; }
+}

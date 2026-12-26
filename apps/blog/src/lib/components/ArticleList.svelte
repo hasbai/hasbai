@@ -39,8 +39,8 @@
             >
               <a class="writing-row-main" href={link(articlePath(article))}>
                 <span class="writing-copy">
-                  <span class="writing-title">{article.title}</span>
-                  {#if article.excerpt}<span class="writing-excerpt"
+                  <span class="writing-title" lang={article.locale}>{article.title}</span>
+                  {#if article.excerpt}<span class="writing-excerpt" lang={article.locale}
                       >{article.excerpt}</span
                     >{/if}
                   <span class="writing-date"

@@ -655,14 +655,15 @@
 
 <style>
   .market-page {
-    padding-top: 36px;
+    padding-top: 48px;
     padding-bottom: 24px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
 
   .market-title {
-    font-size: 30px;
+    font-size: 32px;
     font-weight: 600;
     line-height: 1.2;
     margin: 0;
@@ -674,18 +675,17 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 14px 20px;
+    gap: 12px 20px;
     padding: 16px 20px;
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--card);
-    border: 1px solid var(--border);
     box-shadow: var(--paper-shadow);
   }
   .ticker-left {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 14px;
+    gap: 12px;
     font-variant-numeric: tabular-nums;
   }
   .symbol-badge {
@@ -694,16 +694,13 @@
     padding: 4px 10px;
     border-radius: 8px;
     background: var(--secondary);
-    border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
+    font-weight: 600;
     line-height: 1.2;
   }
   .quote-price {
     font-size: 30px;
     font-weight: 600;
-    letter-spacing: -0.025em;
     line-height: 1.1;
   }
   .delta-group {
@@ -716,16 +713,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 9px;
-    border-radius: 999px;
+    padding: 4px 8px;
+    border-radius: var(--radius);
     font-size: 12px;
     font-weight: 500;
     line-height: 1;
     background: var(--secondary);
   }
   .delta-pill .delta-label {
-    opacity: 0.72;
-    font-size: 11px;
+    font-size: 12px;
   }
   .delta-pill.up {
     background: color-mix(in srgb, #16a34a 11%, transparent);
@@ -748,10 +744,9 @@
   .context-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
+    gap: 4px;
+    padding: 6px 8px;
     border-radius: 8px;
-    border: 1px solid var(--border);
     background: var(--secondary);
     color: var(--foreground);
     font-size: 12px;
@@ -763,47 +758,42 @@
   }
   .context-chip.bull {
     color: #15803d;
-    border-color: color-mix(in srgb, #16a34a 24%, var(--border));
     background: color-mix(in srgb, #16a34a 8%, transparent);
   }
   :global(.dark) .context-chip.bull {
     color: #34d399;
-    border-color: color-mix(in srgb, #34d399 24%, var(--border));
     background: color-mix(in srgb, #34d399 10%, transparent);
   }
   .context-chip.bear {
     color: #b91c1c;
-    border-color: color-mix(in srgb, #dc2626 24%, var(--border));
     background: color-mix(in srgb, #dc2626 8%, transparent);
   }
   :global(.dark) .context-chip.bear {
     color: #f87171;
-    border-color: color-mix(in srgb, #f87171 24%, var(--border));
     background: color-mix(in srgb, #f87171 10%, transparent);
   }
   :global(.chip-icon) {
     flex-shrink: 0;
   }
 
-  .up { color: #16a34a; }
+  .up { color: #14733b; }
   :global(.dark) .up { color: #34d399; }
-  .down { color: #dc2626; }
+  .down { color: #b91c1c; }
   :global(.dark) .down { color: #f87171; }
 
   /* Controls */
   .pill-group {
     display: inline-flex;
     flex-wrap: wrap;
-    padding: 3px;
-    gap: 2px;
-    border-radius: 9px;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 12px;
     background: var(--secondary);
-    border: 1px solid var(--border);
   }
   .pill-group button {
-    min-height: 30px;
-    padding: 0 11px;
-    border-radius: 6px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius);
     font-size: 12px;
     font-weight: 500;
     color: var(--muted-foreground);
@@ -813,6 +803,7 @@
     color: var(--foreground);
   }
   .pill-group button.active {
+    font-weight: 600;
     background: var(--card);
     color: var(--foreground);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
@@ -826,13 +817,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 0 11px;
-    border-radius: 999px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius);
     font-size: 12px;
     font-weight: 500;
     line-height: 1;
-    border: 1px solid var(--border);
     color: var(--muted-foreground);
     background: transparent;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -851,7 +841,6 @@
   }
   .toggle-chip[aria-pressed="true"] {
     color: var(--foreground);
-    border-color: var(--input);
     background: var(--card);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   }
@@ -865,8 +854,7 @@
 
   /* Unified Chart Panel */
   .chart-panel {
-    border-radius: 14px;
-    border: 1px solid var(--border);
+    border-radius: 16px;
     background: var(--card);
     box-shadow: var(--paper-shadow);
     overflow: hidden;
@@ -876,8 +864,8 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px 12px;
-    padding: 10px 14px;
+    gap: 12px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--border);
     background: color-mix(in srgb, var(--muted) 52%, var(--card));
   }
@@ -904,7 +892,6 @@
     height: 44px;
     border-radius: 50%;
     background: var(--secondary);
-    border: 1px solid var(--border);
     color: var(--muted-foreground);
   }
   .empty-text {
@@ -917,7 +904,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 14px;
+    padding: 12px 16px;
     border-top: 1px solid var(--border);
     background: color-mix(in srgb, var(--highlight) 7%, var(--card));
     font-size: 12px;
@@ -942,10 +929,10 @@
   .clear-focus {
     display: inline-grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     flex-shrink: 0;
-    border-radius: 7px;
+    border-radius: var(--radius);
     color: var(--muted-foreground);
     transition: background 0.15s ease, color 0.15s ease;
   }
@@ -961,18 +948,17 @@
     gap: 12px;
   }
   .layer-card {
-    padding: 16px 18px;
-    border-radius: 14px;
+    padding: 16px;
+    border-radius: 16px;
     background: var(--card);
-    border: 1px solid var(--border);
     box-shadow: var(--paper-shadow);
     display: grid;
-    gap: 10px;
+    gap: 12px;
   }
   .layer-head {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
   .layer-dot {
     width: 6px;
@@ -985,28 +971,28 @@
     background: var(--accent-dot-dark);
   }
   .layer-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--muted-foreground);
-    letter-spacing: 0.04em;
   }
   .layer-main {
-    font-size: 19px;
+    font-size: 20px;
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
-    padding-bottom: 10px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--border);
   }
   .layer-kv {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+    gap: 8px 12px;
     margin: 0;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
   .layer-kv div {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -1014,7 +1000,7 @@
   }
   .layer-kv dt {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
   }
   .layer-kv dd {
     margin: 0;
@@ -1026,7 +1012,7 @@
   .signals-section {
     display: grid;
     gap: 12px;
-    margin-top: 6px;
+    margin-top: 12px;
   }
   .signals-head {
     display: flex;
@@ -1041,7 +1027,7 @@
     margin: 0;
   }
   .signals-hint {
-    margin: 3px 0 0;
+    margin: 4px 0 0;
     font-size: 12px;
     color: var(--muted-foreground);
   }
@@ -1053,12 +1039,12 @@
   .stat-chip {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 5px 11px;
-    border-radius: 999px;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: var(--radius);
     background: var(--card);
-    border: 1px solid var(--border);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
   .chip-dot {
@@ -1083,8 +1069,7 @@
   }
   .signals-table-wrap {
     overflow-x: auto;
-    border-radius: 14px;
-    border: 1px solid var(--border);
+    border-radius: 16px;
     background: var(--card);
     box-shadow: var(--paper-shadow);
   }
@@ -1096,13 +1081,13 @@
   }
   .signals-table th,
   .signals-table td {
-    padding: 10px 13px;
+    padding: 12px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     white-space: nowrap;
   }
   .signals-table th {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--muted-foreground);
     background: color-mix(in srgb, var(--muted) 70%, var(--card));
@@ -1144,25 +1129,22 @@
   .kind-tag {
     display: inline-flex;
     align-items: center;
-    padding: 3px 8px;
-    border-radius: 999px;
-    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: var(--radius);
+    font-size: 12px;
     font-weight: 600;
     line-height: 1;
     color: var(--tag-color);
     background: color-mix(in srgb, var(--tag-color) 11%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tag-color) 26%, transparent);
   }
   :global(.dark) .kind-tag {
     color: var(--tag-dark);
     background: color-mix(in srgb, var(--tag-dark) 14%, transparent);
-    border-color: color-mix(in srgb, var(--tag-dark) 30%, transparent);
   }
   .signals-empty {
     padding: 32px;
     text-align: center;
-    border-radius: 14px;
-    border: 1px solid var(--border);
+    border-radius: 16px;
     background: var(--card);
     font-size: 13px;
     color: var(--muted-foreground);
@@ -1182,37 +1164,39 @@
   }
   @media (max-width: 780px) {
     .market-page {
-      padding-top: 76px;
+      padding-top: 24px;
     }
   }
   @media (max-width: 639px) {
     .market-page {
-      padding-top: 76px;
       gap: 16px;
     }
     .market-title {
-      font-size: 26px;
+      font-size: 28px;
     }
     .ticker-card {
-      padding: 14px 16px;
+      padding: 16px;
       gap: 12px;
     }
     .quote-price {
-      font-size: 26px;
+      font-size: 28px;
     }
     .chart-toolbar {
-      padding: 10px 12px;
+      padding: 12px;
+    }
+    .toggle-chip, .pill-group button {
+      padding-inline: 8px;
     }
     .chart-skeleton {
       height: 340px;
     }
     .layer-card {
-      padding: 13px 14px;
+      padding: 12px;
       gap: 8px;
     }
     .layer-kv {
       grid-template-columns: 1fr;
-      gap: 5px;
+      gap: 4px;
     }
 
     /* Responsive signal cards on mobile while keeping table DOM */
@@ -1238,8 +1222,8 @@
         "reason reason reason reason"
         "r1 r2 r3 r4";
       align-items: center;
-      gap: 8px 6px;
-      padding: 14px;
+      gap: 8px;
+      padding: 16px;
       border-bottom: 1px solid var(--border);
     }
     .signals-table tbody tr:last-child {
@@ -1257,7 +1241,7 @@
     .signals-table .cell-time {
       grid-area: time;
       text-align: right !important;
-      font-size: 11px;
+      font-size: 12px;
       color: var(--muted-foreground);
     }
     .signals-table .cell-price {
@@ -1268,28 +1252,29 @@
     .signals-table .cell-session {
       grid-area: session;
       text-align: right !important;
-      font-size: 11px;
+      font-size: 12px;
     }
     .signals-table .cell-reason {
       grid-area: reason;
       min-width: 0;
       max-width: none;
-      font-size: 12px;
-      line-height: 1.5;
+      font-size: 13px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
     }
     .signals-table .cell-ret {
-      padding: 6px 4px;
-      border-radius: 7px;
+      padding: 8px 2px;
+      border-radius: var(--radius);
       background: color-mix(in srgb, var(--muted) 75%, var(--card));
       text-align: center !important;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 500;
     }
     .signals-table .cell-ret::before {
       content: attr(data-label);
       display: block;
       margin-bottom: 2px;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 400;
       color: var(--muted-foreground);
     }

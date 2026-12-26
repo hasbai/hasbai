@@ -87,7 +87,7 @@
     <a class="wordmark" href={link("/")} aria-label={site.name + t("首页")}
       ><span class="wordmark-symbol" aria-hidden="true"
         ><SnowflakeMark size={27} strokeWidth={2.3} /></span
-      ><span class="wordmark-label">{site.name}</span></a
+      ><span class="sr-only">{site.name}</span></a
     >
     <nav class="site-nav" aria-label={t("主导航")}>
       {#each nav as item}<a
@@ -125,7 +125,6 @@
         variant="ghost"
         size="icon"
         href={link("/studio")}
-        class="write-link"
         aria-label={t("写作")}><PenLine size={18} /></Button
       >
     </div>

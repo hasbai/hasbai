@@ -3,7 +3,6 @@
   import { onMount } from "svelte";
   import { Button } from "@hasbai/ui/button";
   import { Input } from "@hasbai/ui/input";
-  import { Badge } from "@hasbai/ui/badge";
   import { ArrowLeft } from "@lucide/svelte";
   import {
     bytes,
@@ -14,6 +13,7 @@
     type Node,
   } from "../lib/types";
   import Confirm from "../lib/Confirm.svelte";
+  import SubscriptionStatus from "../lib/SubscriptionStatus.svelte";
   let { api, hidden }: { api: Api; hidden: boolean } = $props();
   let users = $state<User[]>([]),
     nodes = $state<Node[]>([]),
@@ -225,9 +225,10 @@
       <div class="save-bar">
         <Button
           variant="destructive"
+          class="mr-auto"
           disabled={busy}
           onclick={() => (confirm = true)}>删除用户</Button
-        ><Button variant="outline" disabled={busy} onclick={back}>取消</Button
+        ><Button variant="ghost" disabled={busy} onclick={back}>取消</Button
         ><Button type="submit" disabled={busy}
           >{busy ? "处理中…" : "保存用户"}</Button
         >
@@ -236,9 +237,9 @@
     <section class="panel">
       <div class="panel-head">
         <h2>分配节点</h2>
-        <Badge variant="secondary">{assigned.length}</Badge>
+        <span class="count">{assigned.length}</span>
       </div>
-      <div class="panel-body">
+      <div class="bindings">
         {#each nodes as n}<div class="binding">
             <div class="wrap">
               <strong>{n.name}</strong>
@@ -263,7 +264,7 @@
       aria-label="搜索用户"
       placeholder="搜索邮箱或用户 ID"
       bind:value={search}
-    /><Badge variant="secondary">{users.length} 位用户</Badge>{#if error}<Button
+    /><span class="count">{users.length} 位用户</span>{#if error}<Button
         variant="outline"
         onclick={load}>重试</Button
       >{/if}
@@ -272,17 +273,18 @@
     <div class="table-scroll">
       <table class="rows">
         <thead
-          ><tr><th>用户</th><th>状态</th><th>已用 / 额度</th><th>操作</th></tr
+          ><tr><th>用户</th><th>状态</th><th class="numeric">已用 / 额度</th><th>操作</th></tr
           ></thead
         ><tbody
           >{#each users.filter((u) => `${u.email} ${u.auth0_sub}`
               .toLowerCase()
-              .includes(search.toLowerCase())) as u}<tr
+              .includes(search.toLowerCase())) as u}
+            <tr
               ><td
                 ><strong>{u.email}</strong>
                 <p class="muted">{expiry(u.expired_at)}</p></td
-              ><td><Badge variant="secondary">{status(u)}</Badge></td><td
-                class="mono"
+              ><td><SubscriptionStatus value={status(u)} /></td><td
+                class="numeric"
                 data-label="已用 / 额度"
                 >{hidden
                   ? "••••"
@@ -291,7 +293,7 @@
                     (u.transfer_enable ? bytes(u.transfer_enable) : "不限")}</td
               ><td
                 ><Button
-                  variant="outline"
+                  variant="ghost"
                   disabled={busy}
                   onclick={() => edit(u)}
                   aria-label={"编辑用户 " + u.email}>编辑</Button

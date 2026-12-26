@@ -150,16 +150,16 @@
   }
 </script>
 
-<div class="page overview-page">
-  <div class="page-heading pr-12">
+<div class="page">
+  <div class="page-heading">
     <h1>个人财务</h1>
-    <div class="flex items-center gap-1">
+    <div class="flex items-center">
       <Button
         href="/transactions"
         variant="ghost"
         size="icon"
         aria-label="搜索流水"
-        ><Search class="size-6" aria-hidden="true" /></Button
+        ><Search class="size-5" aria-hidden="true" /></Button
       >
       <Button
         href="/transactions?review=needed"
@@ -168,7 +168,7 @@
         class="relative"
         aria-label={home.data ? `待补录 ${data.quality.pending} 笔` : "待补录"}
         ><Bell
-          class="size-6"
+          class="size-5"
           aria-hidden="true"
         />{#if data && data.quality.pending > 0}<span
             class="absolute top-1 right-1 size-2 rounded-full bg-cash-out"
@@ -177,20 +177,20 @@
       >
     </div>
   </div>
-  <div class="flex items-center justify-between gap-3">
+  <div class="mb-2 flex items-center justify-between gap-3 sm:mb-4">
     <div
-      class="flex min-w-0 flex-1 rounded-full bg-card/80 p-1"
+      class="segmented-control min-w-0 flex-1 grid-cols-[1fr_1.3fr_1.3fr_1fr] bg-card sm:grid-cols-4"
       role="group"
       aria-label="报表视图"
     >
       {#each [["overview", "总览"], ["assets", "资产负债"], ["cash", "现金流量"], ["profit", "损益"]] as [key, label]}<Button
-          class="min-w-0 flex-1 rounded-full px-2"
+          class="px-1"
           variant={view === key ? "default" : "ghost"}
           aria-pressed={view === key}
           onclick={() => showView(key)}>{label}</Button
         >{/each}
     </div>
-    <div class="hidden max-w-40 sm:block">
+    <div class="hidden w-44 shrink-0 sm:block">
       <Field
         label="报表月份"
         type="month"
@@ -209,13 +209,14 @@
   </div>
   <div
     class={view === "assets"
-      ? "report-context flex flex-wrap items-center justify-between gap-2"
-      : "report-context flex justify-end sm:hidden"}
+      ? "flex flex-wrap items-center justify-between gap-2"
+      : "flex justify-end sm:hidden"}
   >
     {#if view === "assets"}
-      <div class="flex gap-2" role="group" aria-label="资产负债类型">
+      <div class="flex gap-1" role="group" aria-label="资产负债类型">
         {#each ["", "资产", "负债"] as type}
           <Button
+            class="px-2"
             variant={balanceType === type ? "default" : "outline"}
             aria-pressed={balanceType === type}
             onclick={() => showView("assets", type)}>{type || "全部"}</Button
@@ -223,7 +224,7 @@
         {/each}
       </div>
     {/if}
-    <div class="ml-auto w-40 shrink-0 sm:hidden">
+    <div class="ml-auto w-44 shrink-0 sm:hidden">
       <Field
         label="报表月份"
         type="month"
@@ -246,11 +247,12 @@
     />{:else if data}
     {#if view === "overview"}
       <section
-        class="finance-card net-worth-card relative overflow-hidden p-5 sm:p-7"
+        class="finance-card relative overflow-hidden border-asset/10 bg-[color-mix(in_oklab,var(--asset)_4%,var(--card))] p-5 sm:p-6"
+        class:pb-16={!masked}
         aria-label="净资产"
       >
         {#if !masked}<div
-            class="net-worth-trend pointer-events-none absolute right-0 bottom-0 w-1/2 opacity-65"
+            class="pointer-events-none absolute right-0 bottom-0 h-12 w-full opacity-80 sm:h-24 sm:w-1/2"
           >
             <BalanceSparkline
               start={range.start}
@@ -276,25 +278,27 @@
                 />{/if}</Button
             >
           </div>
-          <p class="money mt-4 break-words text-4xl font-semibold sm:text-5xl">
+          <p class="money mt-3 text-4xl font-semibold sm:mt-4 sm:text-5xl">
             {money(data.net_assets, masked)}
           </p>
         </div>
       </section>
-      <div class="overview-balances grid grid-cols-2 gap-3 sm:gap-4">
+      <div class="grid grid-cols-2 gap-3 sm:gap-4">
         {#each [{ type: "资产", title: "总资产", value: data.assets, icon: Wallet, color: "bg-asset/10 text-asset" }, { type: "负债", title: "总负债", value: data.liabilities, icon: Landmark, color: "bg-cash-out/10 text-cash-out" }] as item}
           <button
-            class="finance-card min-w-0 p-4 text-left transition-colors hover:bg-accent sm:p-5"
+            class="finance-card p-3 text-left transition-colors hover:bg-accent min-[360px]:p-4 sm:p-5"
             onclick={() => showView("assets", item.type)}
-            ><span class="flex items-center gap-2"
-              ><span class={`icon-tile ${item.color}`}
+            ><span class="flex items-center gap-1 min-[360px]:gap-2"
+              ><span class={`icon-tile max-[360px]:size-8 ${item.color}`}
                 ><item.icon class="size-5" aria-hidden="true" /></span
-              ><span class="font-medium">{item.title}</span><ChevronRight
-                class="ml-auto size-4 text-muted-foreground"
+              ><span class="whitespace-nowrap font-medium max-[360px]:text-sm"
+                >{item.title}</span
+              ><ChevronRight
+                class="ml-auto size-4 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               /></span
             ><span
-              class="money mt-3 block break-words text-xl font-semibold sm:text-2xl"
+              class="money mt-3 block font-semibold min-[360px]:text-xl sm:text-2xl"
               >{money(item.value, masked)}</span
             ></button
           >
@@ -313,7 +317,7 @@
       />{/if}
     {#if view === "overview" || view === "profit"}
       <section class="finance-card p-5 sm:p-6" aria-label="本期损益">
-        <div class="mb-5 flex items-center justify-between">
+        <div class="mb-4 flex items-center justify-between">
           <h2 class="flex items-center gap-3">
             <span class="icon-tile bg-profit/10 text-profit"
               ><TrendingUp class="size-5" aria-hidden="true" /></span
@@ -328,26 +332,26 @@
             >{/if}
         </div>
         <div class="summary-metrics grid grid-cols-3 divide-x">
-          <div class="min-w-0 pr-3">
+          <div class="min-w-0 pr-2 sm:pr-3">
             <p class="text-sm text-muted-foreground">本期收入</p>
             <button
-              class="money mt-1 min-h-12 break-words text-left font-semibold sm:text-2xl"
+              class="money mt-1 min-h-12 max-w-full text-left font-semibold hover:underline hover:underline-offset-4 sm:text-2xl"
               onclick={() => down({ account_type: "收入" })}
               >{money(data.income, masked)}</button
             >
           </div>
-          <div class="min-w-0 px-3">
+          <div class="min-w-0 px-2 sm:px-3">
             <p class="text-sm text-muted-foreground">本期支出</p>
             <button
-              class="money mt-1 min-h-12 break-words text-left font-semibold sm:text-2xl"
+              class="money mt-1 min-h-12 max-w-full text-left font-semibold hover:underline hover:underline-offset-4 sm:text-2xl"
               onclick={() => down({ account_type: "支出" })}
               >{money(data.expense, masked)}</button
             >
           </div>
-          <div class="min-w-0 pl-3">
+          <div class="min-w-0 pl-2 sm:pl-3">
             <p class="text-sm text-muted-foreground">本期利润</p>
             <p
-              class="money mt-1 min-h-12 content-center break-words font-semibold sm:text-2xl"
+              class="money mt-1 min-h-12 content-center font-semibold sm:text-2xl"
             >
               {money(data.profit, masked)}
             </p>
@@ -356,7 +360,7 @@
       </section>
     {/if}
     {#if view === "profit"}<section
-        class="finance-card space-y-4 p-5"
+        class="finance-card p-5 sm:p-6"
         aria-label="损益明细"
       >
         {#if masked}<div class="grid h-40 place-items-center">
@@ -369,15 +373,16 @@
           />{:else}<Empty
             title="暂无收支"
           />{/if}{#each data.categories as c}<button
-            class="flex min-h-12 w-full justify-between gap-3 border-t py-3 text-left"
+            class="flex min-h-14 w-full flex-wrap items-center justify-between gap-2 border-t py-3 text-left hover:bg-muted/50"
             onclick={() => down({ account_type: c.type })}
-            ><span>{c.type} · {c.name}</span><span class="money"
+            ><span class="min-w-0 flex-1 basis-24">{c.type} · {c.name}</span
+            ><span class="money ml-auto max-w-full text-right font-medium"
               >{money(c.amount, masked)}</span
             ></button
           >{/each}
       </section>{/if}
     {#if view === "assets"}<section
-        class="finance-card divide-y p-5"
+        class="finance-card divide-y p-5 sm:p-6"
         aria-label="科目余额"
       >
         <div class="flex items-center justify-between gap-3 pb-4">
@@ -393,20 +398,22 @@
               />{/if}
           </Button>
         </div>
-        <div class="grid gap-3 py-4" class:grid-cols-2={!balanceType}>
+        <div class="flex flex-wrap gap-3 py-4">
           {#each [{ type: "资产", value: data.assets }, { type: "负债", value: data.liabilities }].filter((item) => !balanceType || item.type === balanceType) as item}
-            <div class="min-w-0">
+            <div
+              class="max-w-full min-w-[min(100%,9rem)] flex-[1_1_max-content]"
+            >
               {#if !balanceType}<p class="text-sm text-muted-foreground">
                   总{item.type}
                 </p>{/if}
-              <p class="money break-words text-2xl font-semibold">
+              <p class="money mt-1 text-2xl font-semibold">
                 {money(item.value, masked)}
               </p>
             </div>
           {/each}
         </div>
         {#each data.accounts.filter((a) => ["资产", "负债"].includes(a.type) && (!balanceType || a.type === balanceType)) as a}<button
-            class="flex min-h-16 w-full items-center justify-between gap-3 py-3 text-left"
+            class="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 py-3 text-left hover:bg-muted/50"
             onclick={() =>
               down({
                 account_id: String(a.id),
@@ -415,12 +422,14 @@
                 posted: "",
                 matched: "true",
               })}
-            ><span
+            ><span class="min-w-0 flex-1 basis-24"
               ><span class="block font-medium">{a.name}</span><span
                 class="text-sm text-muted-foreground"
                 >{a.type} · {a.subtype}</span
               ></span
-            ><span class="money">{money(a.balance, masked)}</span></button
+            ><span class="money ml-auto max-w-full text-right font-medium"
+              >{money(a.balance, masked)}</span
+            ></button
           >{:else}<Empty title="暂无余额"
             ><Button href="/transactions/new">记一笔</Button></Empty
           >{/each}

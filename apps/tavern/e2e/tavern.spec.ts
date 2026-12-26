@@ -543,6 +543,33 @@ test('single and long greetings keep the preview and actions usable on short scr
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
+test('settings actions align and highlighting a model preserves the checked row', async ({ page }) => {
+  await fixture(page);
+  await nav(page, '设置');
+  const about = page.getByRole('link', { name: '关于', exact: true });
+  const theme = page.locator('.page-head').getByRole('button', { name: '切换深色模式' });
+  await expect(page.locator('.settings-form')).toBeVisible();
+  const aboutBox = (await about.boundingBox())!;
+  const themeBox = (await theme.boundingBox())!;
+  const form = (await page.locator('.settings-form').boundingBox())!;
+  expect(aboutBox.height).toBeGreaterThanOrEqual(44);
+  expect(aboutBox.height).toBe(themeBox.height);
+  expect(aboutBox.y).toBeCloseTo(themeBox.y, 0);
+  expect(themeBox.x + themeBox.width).toBeCloseTo(form.x + form.width, 0);
+  await expect(about).toHaveCSS('border-top-width', '0px');
+
+  const checked = page.getByRole('option', { name: /qwen3/ });
+  const adjacent = page.getByRole('option', { name: /chat-b/ });
+  await checked.click();
+  await adjacent.hover();
+  await expect(adjacent).toHaveAttribute('aria-selected', 'true');
+  await expect(checked).toHaveAttribute('aria-checked', 'true');
+  const previous = (await adjacent.boundingBox())!;
+  expect((await checked.boundingBox())!.y).toBeGreaterThan(previous.y + previous.height);
+  const highlight = await adjacent.evaluate(el => getComputedStyle(el).backgroundColor);
+  await expect(checked).not.toHaveCSS('background-color', highlight);
+});
+
 test('platform model selection remains usable in light dark and short settings',async({page})=>{
  await fixture(page);await nav(page,'设置');
  const model=page.getByRole('combobox',{name:'对话模型'});await expect(model).toBeVisible();
@@ -643,6 +670,12 @@ test('local provider configuration', async ({page, context}) => {
   await page.locator('#provider-name').focus();
   await shot(page,'provider.png');
   await page.getByRole('button',{name:'保存服务'}).click();
+  const editProvider = page.getByRole('button', { name: '编辑服务 本地测试' });
+  await expect(editProvider).toBeVisible();
+  await expect(editProvider).toHaveCSS('border-top-width', '0px');
+  const iconBox = (await editProvider.boundingBox())!;
+  expect(iconBox.width).toBeGreaterThanOrEqual(44);
+  expect(iconBox.width).toBe(iconBox.height);
   await page.getByRole('button',{name:'保存设置'}).click();
   await expect(page.getByRole('status')).toHaveText('已保存');
   await nav(page,'角色库');

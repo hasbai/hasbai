@@ -125,7 +125,7 @@
           <Input id="manual-model" placeholder="或手动填写模型 ID" bind:value={manual} disabled={saving || loading}/>
         </div>
         <div class="field"><label for="image-model">生图模型 ID（可选）</label><Input id="image-model" bind:value={draft.imageModel} disabled={saving || loading}/></div>
-        <div class="provider-row">
+        <div class="provider-options">
           <label><input type="checkbox" bind:checked={draft.tools}/> 启用工具调用</label>
           <label><input type="checkbox" bind:checked={draft.director}/> 生成续聊候选</label>
           <label><input type="checkbox" bind:checked={draft.extensions}/> 扩展采样参数</label>
@@ -142,10 +142,19 @@
   </Dialog.Content>
 </Dialog.Root>
 <style>
-  .provider-row {display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:14px}
-  .grow {flex:1; min-width:0; overflow-wrap:anywhere}
-  .muted {font-size:13px; line-height:1.6; margin:0}
-  .provider-row label {display:flex; gap:8px; align-items:center; min-height:44px}
-  .provider-row input {width:18px; height:18px; accent-color:var(--primary)}
-  form {display:flex; flex-direction:column}
+  .provider-row, .provider-options, .provider-options label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+  .provider-row + .provider-row {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .provider-row .grow { overflow-wrap: anywhere; }
+  .provider-row strong { font-weight: 600; }
+  .provider-row .muted, form .muted { font-size: 13px; line-height: 1.6; }
+  .provider-options { flex-wrap: wrap; gap: 0 20px; flex-shrink: 0; }
+  .provider-options input { width: 18px; height: 18px; }
 </style>

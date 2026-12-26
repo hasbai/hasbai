@@ -39,7 +39,7 @@
   <svg
     viewBox="0 0 300 100"
     preserveAspectRatio="none"
-    class="h-24 w-full text-cash-in"
+    class="h-full w-full text-cash-in"
     aria-hidden="true"
     ><polygon
       points={`0,100 ${points} 300,100`}
