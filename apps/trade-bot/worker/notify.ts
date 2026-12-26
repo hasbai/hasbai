@@ -43,8 +43,11 @@ export function formatSignalMessage(signal: MarketSignal, displayTz = 'Asia/Shan
   const m = signal.metrics;
   const stText = m.h1SuperTrendDir === 1 ? '多头' : m.h1SuperTrendDir === -1 ? '空头' : '未知';
 
+  const title = m.exitTimeframe === '15m'
+    ? signal.kind === 'EXIT_LONG' ? '15m 趋势转弱平多' : '15m 趋势转强平空'
+    : meta.title;
   const lines = [
-    `${meta.icon} [${signal.symbol}] ${meta.title}（${meta.tier}）`,
+    `${meta.icon} [${signal.symbol}] ${title}（${meta.tier}）`,
     `价格：${signal.price.toFixed(2)} ｜ 时段：${sessionLabelZh(signal.session)}`,
     `时间：${formatDualTime(signal.ts, displayTz)}`,
     `触发：${signal.reason}`,

@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createLevelBook } from './structure-exits.ts';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -117,6 +118,7 @@ function summarizeTrades(trades) {
       avgReturnPct: null,
       avgWinPct: null,
       avgLossPct: null,
+      payoffRatio: null,
       profitFactor: null,
       totalReturnPct: 0,
       maxDrawdownPct: 0,
@@ -156,6 +158,7 @@ function summarizeTrades(trades) {
     avgReturnPct: r2(mean(trades.map((t) => t.retPct))),
     avgWinPct: wins.length > 0 ? r2(mean(wins.map((t) => t.retPct))) : null,
     avgLossPct: losses.length > 0 ? r2(mean(losses.map((t) => t.retPct))) : null,
+    payoffRatio: wins.length && grossLoss > 0 ? r2((grossWin / wins.length) / (grossLoss / losses.length)) : null,
     profitFactor: grossLoss > 0 ? r2(grossWin / grossLoss) : grossWin > 0 ? 999 : null,
     totalReturnPct: r2((equity - 1) * 100),
     maxDrawdownPct: r2(maxDd),
@@ -205,6 +208,7 @@ function passesEntryFilter(sig, filter) {
 function runStrategy(name, ctx, opts) {
   const { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, signalsByBarTs, slippageBps, startTs, endTs } = ctx;
   const trades = [];
+  const levels = opts.structure ? createLevelBook(bars15m, m15Atr) : null;
   let pos = null;
   let pendingExit = null; // { reason }
   let pendingEntry = null; // { direction, risk, tpMult, signalTs }
@@ -232,6 +236,7 @@ function runStrategy(name, ctx, opts) {
     trades.push({
       strategy: name,
       direction: pos.direction,
+      entryKind: pos.entryKind,
       entryTs: pos.entryTs,
       exitTs,
       entryPrice: pos.entryPrice,
@@ -239,6 +244,7 @@ function runStrategy(name, ctx, opts) {
       retPct,
       holdHours: (exitTs - pos.entryTs) / HOUR_MS,
       exitReason: reason,
+      ...(levels && { stop: pos.plan?.stop ?? null, target: pos.plan?.[opts.structure] ?? null }),
     });
     pos = null;
   };
@@ -262,7 +268,7 @@ function runStrategy(name, ctx, opts) {
       if (flipSig) {
         pendingExit = { reason: 'TREND_FLIP' };
         if (opts.mode === 'trend_flip' || passesEntryFilter(flipSig, { dailyAligned: true })) {
-          pendingEntry = { direction: flipSig.direction, risk: 0, tpMult: null, signalTs: flipSig.ts };
+          pendingEntry = { direction: flipSig.direction, entryKind: flipSig.kind, risk: 0, tpMult: null, signalTs: flipSig.ts };
         }
       }
     }
@@ -272,22 +278,26 @@ function runStrategy(name, ctx, opts) {
     if ((!pos || pendingExit) && !pendingEntry && sigs.length > 0) {
       if (opts.mode === 'prod_unified') {
         for (const sig of sigs) {
-          if (
-            sig.kind === 'TREND_BULL'
-            || sig.kind === 'TREND_BEAR'
-            || sig.kind === 'ENTRY_LONG'
-            || sig.kind === 'ENTRY_SHORT'
-          ) {
-            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts };
-            break;
+          const trend = sig.kind === 'TREND_BULL' || sig.kind === 'TREND_BEAR';
+          const entry = sig.kind === 'ENTRY_LONG' || sig.kind === 'ENTRY_SHORT';
+          if (!trend && !(entry && !opts.trendOnly)) continue;
+          if (opts.minAtrPct && (h1Idx < 13 || h1Atr[h1Idx] / bars1h[h1Idx].close < opts.minAtrPct / 100)) continue;
+          if (opts.cooldownMs) {
+            // The signal timestamp is the start of the last 5m slot. Never inspect the next fill.
+            const lastExit = trades.at(-1)?.exitTs;
+            if (pendingExit || (lastExit != null && sig.ts + 5 * 60_000 - lastExit < opts.cooldownMs)) continue;
           }
+          // Levels use the signal close, never the next open (which may gap).
+          const plan = levels?.plan(sig.direction, bars15m[m15Idx].close);
+          pendingEntry = { direction: sig.direction, entryKind: sig.kind, signalTs: sig.ts, plan, risk: 0 };
+          break;
         }
       } else if (opts.mode === 'trend_flip' || opts.mode === 'trend_flip_daily') {
         if (!pos) {
           for (const sig of sigs) {
             if (sig.kind !== 'TREND_BULL' && sig.kind !== 'TREND_BEAR') continue;
             if (opts.mode === 'trend_flip_daily' && !passesEntryFilter(sig, { dailyAligned: true })) continue;
-            pendingEntry = { direction: sig.direction, risk: 0, tpMult: null, signalTs: sig.ts };
+            pendingEntry = { direction: sig.direction, entryKind: sig.kind, risk: 0, tpMult: null, signalTs: sig.ts };
             break;
           }
         }
@@ -305,6 +315,7 @@ function runStrategy(name, ctx, opts) {
           }
           pendingEntry = {
             direction: sig.direction,
+            entryKind: sig.kind,
             risk,
             tpMult: opts.tpMult ?? null,
             beArmedAtR: opts.beArmedAtR ?? 1.0,
@@ -355,7 +366,10 @@ function runStrategy(name, ctx, opts) {
   };
 
   for (const bar of bars5m) {
-    if (bar.ts < startTs) continue;
+    if (bar.ts < startTs) {
+      levels?.advance(bar.ts, bar.close);
+      continue;
+    }
     if (bar.ts > endTs) break;
     // A missing final 5m slot can leave completed indicators between two available bars.
     advanceIndicators(bar.ts - 5 * 60_000);
@@ -365,6 +379,7 @@ function runStrategy(name, ctx, opts) {
     const openSigs = allBarSigs.filter((s) => s.ts < bar.ts);
     const closeSigs = allBarSigs.filter((s) => s.ts >= bar.ts);
     if (openSigs.length > 0) {
+      levels?.advance(openSigs[0].ts, bars15m[m15Idx].close);
       queueSignalExits(openSigs);
       queueSignalEntries(openSigs, bar.open);
     }
@@ -381,8 +396,10 @@ function runStrategy(name, ctx, opts) {
       const risk = pendingEntry.risk;
       pos = {
         direction: pendingEntry.direction,
+        entryKind: pendingEntry.entryKind,
         entryTs: bar.ts,
         entryPrice,
+        plan: pendingEntry.plan,
         risk,
         stopPrice:
           risk > 0
@@ -439,6 +456,7 @@ function runStrategy(name, ctx, opts) {
 
     // Indicators closing with this bar are only tradable at the following open.
     const { m15ClosedNow, h1ClosedNow } = advanceIndicators(bar.ts);
+    levels?.advance(bar.ts, bar.close);
     if (pos && !closedIntraday) {
       if (opts.mode === 'hybrid') {
         const oppExhaustion = closeSigs.some((s) =>
@@ -480,6 +498,11 @@ function runStrategy(name, ctx, opts) {
         }
       } else {
         queueSignalExits(closeSigs);
+        // The bot can only alert after a close. These are not resting orders at the level.
+        if (!pendingExit && pos.plan) {
+          const reason = levels.onClose(opts.structure, pos, bar.close);
+          if (reason) pendingExit = { reason };
+        }
       }
     }
 
@@ -502,7 +525,12 @@ function runStrategy(name, ctx, opts) {
     if (lastBar) closeAt(lastBar.ts, lastBar.close, 'END_OF_DATA');
   }
 
-  return { name, ...summarizeTrades(trades), maxDrawdownPct: r2(mtmMaxDd), rawTrades: trades };
+  const gross = trades.reduce((equity, t) =>
+    equity * (1 + calcTradeReturnPct(t.direction, t.entryPrice, t.exitPrice, 0) / 100), 1);
+  return {
+    name, ...summarizeTrades(trades), grossReturnPct: r2((gross - 1) * 100),
+    maxDrawdownPct: r2(mtmMaxDd), rawTrades: trades,
+  };
 }
 
 function runBuyAndHold(bars5m, startTs, endTs) {
@@ -618,32 +646,39 @@ try {
     snapshot: null,
     prevState: emptyEvalState(),
   });
-  let cursorState = { ...warmRes.nextState, cooldowns: {} };
-  const evalStartTs = cursorState.last5mTs + 1;
-
-  const allSignals = [];
+  const evalStartTs = warmRes.nextState.last5mTs + 1;
   const lastTs = bars5m[bars5m.length - 1].ts;
-  while (cursorState.last5mTs < lastTs) {
-    const sinceTs = cursorState.last5mTs - EVAL_LOOKBACK_MS;
-    const nextBar = findFirstBarAtOrAfter(bars5m, cursorState.last5mTs + 1);
-    if (!nextBar) break;
-    const chunkEndTs = Math.min(lastTs, nextBar.ts + EVAL_CHUNK_MS);
-    const chunkBars = bars5m.filter((b) => b.ts >= sinceTs && b.ts <= chunkEndTs);
-    const { signals, nextState } = evaluateMarket({
-      symbol,
-      bars5m: chunkBars,
-      bars1d,
-      snapshot: null,
-      prevState: cursorState,
-    });
-    allSignals.push(...signals);
-    if (nextState.last5mTs <= cursorState.last5mTs) break;
-    cursorState = nextState;
+
+  // An early exit changes which later ENTRY becomes the tracked position. Replay each policy separately.
+  function replay(initialState, endTs, exitOnProfitable15mFlip) {
+    let cursorState = { ...initialState, openPosition: null, cooldowns: {} };
+    const allSignals = [];
+    while (cursorState.last5mTs < endTs) {
+      const sinceTs = cursorState.last5mTs - EVAL_LOOKBACK_MS;
+      const nextBar = findFirstBarAtOrAfter(bars5m, cursorState.last5mTs + 1);
+      if (!nextBar || nextBar.ts > endTs) break;
+      const chunkEndTs = Math.min(endTs, nextBar.ts + EVAL_CHUNK_MS);
+      const chunkBars = bars5m.filter((b) => b.ts >= sinceTs && b.ts <= chunkEndTs);
+      const { signals, nextState } = evaluateMarket({
+        symbol,
+        bars5m: chunkBars,
+        bars1d,
+        snapshot: null,
+        prevState: cursorState,
+        exitOnProfitable15mFlip,
+      });
+      allSignals.push(...signals);
+      if (nextState.last5mTs <= cursorState.last5mTs) break;
+      cursorState = nextState;
+    }
+    return { signals: allSignals, state: cursorState };
   }
 
+  const experiment = replay(warmRes.nextState, lastTs, true);
+  const baseline = replay(warmRes.nextState, lastTs, false);
   const seen = new Set();
   const dedupedSignals = [];
-  for (const sig of allSignals) {
+  for (const sig of baseline.signals) {
     const key = `${sig.symbol}|${sig.ts}|${sig.kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -691,17 +726,20 @@ try {
   const m15St = superTrend(bars15m, 10, 2.5);
   const h1St = superTrend(bars1h, 10, 3.0);
 
-  const signalsByBarTs = new Map();
-  for (const sig of dedupedSignals) {
-    const target = findFirstBarAtOrAfter(bars5m, sig.ts);
-    if (!target) continue;
-    const list = signalsByBarTs.get(target.ts) ?? [];
-    list.push(sig);
-    signalsByBarTs.set(target.ts, list);
+  function indexSignals(signals) {
+    const byTs = new Map();
+    for (const sig of signals) {
+      const target = findFirstBarAtOrAfter(bars5m, sig.ts);
+      if (!target) continue;
+      const list = byTs.get(target.ts) ?? [];
+      list.push(sig);
+      byTs.set(target.ts, list);
+    }
+    return byTs;
   }
 
   const strategies = [
-    ['0_PROD_NEW_UNIFIED', { mode: 'prod_unified' }],
+    ['0_BASELINE_1H_EXIT', { mode: 'prod_unified' }],
     ['A1_entry_st15m_exit', { mode: 'st15m_or_st1h' }],
     ['A2_entry_st1h_exit', { mode: 'st1h' }],
     ['A3_st1h_hard_sl_15m', { mode: 'st1h_hard_sl', stopBasis: 'atr15', stopMult: 2.0 }],
@@ -723,31 +761,47 @@ try {
     ['C2_trend_flip_daily', { mode: 'trend_flip_daily' }],
   ];
 
-  const baseCtx = { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, signalsByBarTs, slippageBps };
-  const fullResults = [
-    ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: evalStartTs, endTs: lastTs }, opts)),
-    { ...runBuyAndHold(bars5m, evalStartTs, lastTs), rawTrades: [] },
-  ];
+  function compare(startTs, endTs, signals, experimentSignals) {
+    const ctx = { bars5m, bars15m, bars1h, m15Atr, h1Atr, m15St, h1St, slippageBps, startTs, endTs };
+    const baseCtx = { ...ctx, signalsByBarTs: indexSignals(signals) };
+    const results = strategies.map(([name, opts]) => runStrategy(name, baseCtx, opts));
+    results.splice(1, 0, runStrategy('0_EXPERIMENT_15M_EXIT', {
+      ...ctx, signalsByBarTs: indexSignals(experimentSignals),
+    }, { mode: 'prod_unified' }));
+    for (const [name, structure, filter] of [
+      ['D1_pivot_stop', 'hold'],
+      ['D2_pivot_nearest', 'nearest'],
+      ['D3_pivot_min_2R', 'target'],
+      ['D4_pivot_trail', 'trail'],
+      ['E1_trend_2R', 'target', { trendOnly: true }],
+      ['E2_trend_atr_2R', 'target', { trendOnly: true, minAtrPct: 0.5 }],
+      ['E3_cooldown_24h_2R', 'target', { cooldownMs: DAY_MS }],
+    ]) {
+      results.push(runStrategy(name, baseCtx, { mode: 'prod_unified', structure, ...filter }));
+    }
+    results.push({ ...runBuyAndHold(bars5m, startTs, endTs), rawTrades: [] });
+    return results;
+  }
 
+  const fullResults = compare(evalStartTs, lastTs, dedupedSignals, experiment.signals);
   const spanDays = (lastTs - bars5m[0].ts) / DAY_MS;
   let splitResults = null;
   if (spanDays >= 90) {
-    const midTs = evalStartTs + Math.floor((lastTs - evalStartTs) / 2);
+    // Split at the start of the midpoint UTC day. Keep indicator seeds but start both portfolios flat.
+    const midTs = Math.floor((evalStartTs + lastTs) / (2 * DAY_MS)) * DAY_MS - 1;
+    const first = replay(warmRes.nextState, midTs, true);
+    const baseFirst = replay(warmRes.nextState, midTs, false);
+    const second = replay(first.state, lastTs, true);
+    const baseSecond = replay(baseFirst.state, lastTs, false);
     splitResults = {
       h1Range: `${new Date(evalStartTs).toISOString().slice(0, 10)}..${new Date(midTs).toISOString().slice(0, 10)}`,
       h2Range: `${new Date(midTs + 1).toISOString().slice(0, 10)}..${new Date(lastTs).toISOString().slice(0, 10)}`,
-      h1: [
-        ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: evalStartTs, endTs: midTs }, opts)),
-        { ...runBuyAndHold(bars5m, evalStartTs, midTs), rawTrades: [] },
-      ],
-      h2: [
-        ...strategies.map(([name, opts]) => runStrategy(name, { ...baseCtx, startTs: midTs + 1, endTs: lastTs }, opts)),
-        { ...runBuyAndHold(bars5m, midTs + 1, lastTs), rawTrades: [] },
-      ],
+      h1: compare(evalStartTs, midTs, baseFirst.signals, first.signals),
+      h2: compare(midTs + 1, lastTs, baseSecond.signals, second.signals),
     };
   }
 
-  const strip = ({ rawTrades, ...rest }) => rest;
+  const strip = ({ rawTrades, ...rest }) => args.includes('--include-trades') ? { ...rest, rawTrades } : rest;
   const report = {
     symbol,
     source: dataset.source ?? 'file',
@@ -797,7 +851,11 @@ try {
       { key: 'trades', label: 'TRD' },
       { key: 'winRatePct', label: 'WR%' },
       { key: 'avgReturnPct', label: 'AVG%' },
+      { key: 'avgWinPct', label: 'AVG_WIN%' },
+      { key: 'avgLossPct', label: 'AVG_LOSS%' },
+      { key: 'payoffRatio', label: 'PAYOFF' },
       { key: 'profitFactor', label: 'PF' },
+      { key: 'grossReturnPct', label: 'GROSS%' },
       { key: 'totalReturnPct', label: 'TOT%' },
       { key: 'longTotPct', label: 'LONG%' },
       { key: 'shortTotPct', label: 'SHRT%' },
@@ -810,7 +868,7 @@ try {
     );
     console.log(`Window: ${report.first5mUtc} .. ${report.last5mUtc} (eval from ${report.evalStartUtc})`);
     console.log(`Large gaps (>4d): ${largeGaps.length === 0 ? 'none' : JSON.stringify(largeGaps)}`);
-    console.log(`Signals replayed: ${report.signalCount} (entries: ${entrySigs.length})\n`);
+    console.log(`Signals replayed: ${report.signalCount} (TREND: ${dedupedSignals.filter(s => s.kind.startsWith('TREND_')).length}, ENTRY: ${entrySigs.length})\n`);
 
     console.log('--- Forward Return Audit: ALL Signals by Kind ---');
     console.log(fmtTable(forwardByKind, fwdCols));
@@ -845,7 +903,7 @@ try {
         const s = summarizeTrades(prod.rawTrades.filter((t) => t.entryTs >= qStart && t.entryTs < qEnd));
         return { name: `2026-Q${qi + 1}`, ...s };
       });
-      console.log('\n--- 0_PROD_NEW_UNIFIED Quarterly Breakdown ---');
+      console.log('\n--- 0_BASELINE_1H_EXIT Quarterly Breakdown ---');
       console.log(fmtTable(qRows, stratCols));
     }
   }

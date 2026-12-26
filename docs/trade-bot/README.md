@@ -1,6 +1,6 @@
 # Trade Bot 24×5 自动盯盘
 
-`apps/trade-bot` 是无前端的 Cloudflare Worker（`trade-bot.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`），将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至 Cloudflare D1（`trade-bot`），并复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。
+`apps/trade-bot` 是无前端的 Cloudflare Worker（`trade-bot.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`）。Worker 将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至 Cloudflare D1（`trade-bot`）。Worker 复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。
 
 ## 架构与约束
 
@@ -34,6 +34,49 @@
 | 异动与衰竭 | `5m` / `15m` | 分时段 `RVOL >= 2.0` + 最小量 + 点差过滤 + 1h 冷却；`15m RSI <= 24 / >= 78` 放量（4h 冷却） | `ANOMALY_UP (+1)` / `ANOMALY_DOWN (-1)`、`EXHAUSTION_HIGH (-1)` / `EXHAUSTION_LOW (+1)` |
 
 首次建档（`last_5m_ts === 0`）静默初始化，不推送历史信号。
+
+### 浮盈离场实验（仅限本地回测）
+
+已收盘的 `15m SuperTrend(10, 2.5)` 反向翻转时，检查当前持仓。多仓收盘价高于跟踪入场价，或空仓收盘价低于跟踪入场价时，发出平仓信号。浮盈按信号价格计算，未扣滑点。平本或浮亏时保留持仓，仍执行 `1H` 反转平仓规则。同一时刻先处理 `1H` 事件，新仓不在同一根柱子上提前平仓。离场后可按原规则重新入场。
+
+在 `apps/trade-bot` 目录运行以下命令。先只读导出 D1 快照，再用同一文件比较两档单边滑点。
+
+```sh
+node scripts/fetch-history.mjs --source d1-remote --symbol QQQ
+node scripts/backtest.mjs --file .local-trade-bot/QQQ-d1-snapshot.json --slippage-bps 2
+node scripts/backtest.mjs --file .local-trade-bot/QQQ-d1-snapshot.json --slippage-bps 5
+```
+
+Worker 默认仅在 `1H` 反转时平仓，对应 `0_BASELINE_1H_EXIT`。`0_EXPERIMENT_15M_EXIT` 启用浮盈离场。两组独立跟踪持仓，均按下一根可用 K 线的开盘价模拟成交。数据跨度达到 90 天时，按时间中点所在 UTC 日的零点分段。后半段继承指标，清空持仓和冷却记录。交易胜率与下方 SQL 按信号统计的方向胜率口径不同。
+
+### 支撑与压力位实验（仅限本地回测）
+
+回测表的 `D1` 至 `D4` 四组沿用趋势和顺势入场信号，保留 `1H` 反转平仓。各组单独跟踪持仓，停用 `15m` 浮盈反转平仓。实验不改变 Worker 提醒。
+
+用连续五根已收盘的 `15m` 柱确认价位。中间柱的低点须低于其余四根，或高点须高于其余四根。确认超过七天或被 `5m` 收盘价穿越的价位失效。
+
+多仓在最近支撑下方设止损，空仓在最近压力上方设止损。缓冲距离为入场时 `15m ATR14` 的四分之一。缺少有效止损位时只按 `1H` 反转平仓。信号收盘价到初始止损位的距离记为 `1R`。
+
+| 组别 | 离场条件 |
+| --- | --- |
+| `D1_pivot_stop` | 只增加固定止损。 |
+| `D2_pivot_nearest` | 固定止损，在最近的对侧价位止盈。没有对侧价位时不设止盈。 |
+| `D3_pivot_min_2R` | 固定止损，在距离不小于 `2R` 的最近对侧价位止盈。没有合适价位时使用 `2R`。 |
+| `D4_pivot_trail` | 用入场后形成的新支撑或压力收紧止损，缓冲按确认时的 ATR 计算。不设固定止盈。 |
+
+止盈和止损均在 `5m` 收盘时判断，按下一根可用柱的开盘价模拟成交。跳空和滑点可能使亏损超过 `1R`。`PAYOFF` 是平均盈利除以平均亏损绝对值，`PF` 是总盈利除以总亏损绝对值。使用 `--json --include-trades` 可查看逐笔成交和离场时的止损、止盈位。
+
+### 入场频率实验（仅限本地回测）
+
+以下三组沿用 `D3` 的止损、止盈和 `1H` 反转平仓规则。过滤条件只限制开仓。每组独立跟踪持仓。
+
+| 组别 | 开仓条件 |
+| --- | --- |
+| `E1_trend_2R` | 只接受 `1H TREND`。忽略 `15m ENTRY`。 |
+| `E2_trend_atr_2R` | 在 E1 基础上，要求已收盘的 `1H ATR14` 至少为该小时收盘价的 0.5%。 |
+| `E3_cooldown_24h_2R` | 接受两类信号。平仓成交后，等待 24 小时才接受新信号。同一时刻不能反手开仓。 |
+
+`TREND` 和 `ENTRY` 分别统计两类信号。`TRD` 只统计已完成的模拟交易，含期末平仓。`GROSS%` 是同一批交易按零滑点计算的复合收益，`TOT%` 扣除进出场滑点。两者均未计佣金和借券费。使用 `--json --include-trades` 可按 `entryKind` 核对每笔交易的入场信号。
 
 ## D1 表与胜率分析 SQL
 
