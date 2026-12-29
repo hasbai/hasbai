@@ -1,4 +1,4 @@
-// Safe-budget historical bar uploader for trade-bot D1.
+// Safe-budget historical bar uploader for trade D1.
 // Uploads missing bars_1d first, then missing bars_5m strictly backward from MIN(ts)
 // so historical coverage grows contiguously without gaps while staying under daily D1 write limits.
 // Does NOT touch the signals table.
@@ -24,7 +24,7 @@ function getArgValue(flag) {
 
 if (isRemote === isLocal) {
   console.error(
-    'Usage: node scripts/upload-history-d1.mjs <--local --persist-to <dir> | --remote> [--file .local-trade-bot/QQQ-history.json] [--max-rows 16500] [--dry-run]',
+    'Usage: node scripts/upload-history-d1.mjs <--local --persist-to <dir> | --remote> [--file .local-trade/QQQ-history.json] [--max-rows 16500] [--dry-run]',
   );
   process.exit(1);
 }
@@ -34,7 +34,7 @@ if (isLocal && !persistDir) {
   process.exit(1);
 }
 
-const filePath = resolve(getArgValue('--file') ?? join(root, '.local-trade-bot', 'QQQ-history.json'));
+const filePath = resolve(getArgValue('--file') ?? join(root, '.local-trade', 'QQQ-history.json'));
 const maxRows = args.includes('--max-rows') ? Number(getArgValue('--max-rows')) : DEFAULT_BAR_LIMIT;
 if (!Number.isSafeInteger(maxRows) || maxRows <= 0) throw new Error('--max-rows must be a positive integer.');
 
@@ -100,7 +100,7 @@ const newMin5mTs =
       : upload5mOldest.ts
     : min5mTs;
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'trade-bot-upload-'));
+const tmpDir = mkdtempSync(join(tmpdir(), 'trade-upload-'));
 try {
   if (!isDryRun) {
     const allStmts = [

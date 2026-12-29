@@ -48,6 +48,7 @@ export async function maintenanceDb(isRemote, persistDir) {
     if (result.status !== 0) throw new Error(`Wrangler ${args[0]} ${args[1]} failed (exit ${result.status}).`);
     return JSON.parse(result.stdout);
   }
+  // Keep the existing Cloudflare D1 database name `trade-bot` (D1 cannot be renamed in place).
   const execute = (...args) => wrangler('d1', 'execute', 'trade-bot', ...target, ...args);
   const query = (sql) => execute('--command', sql)[0].results;
   if (isRemote) {

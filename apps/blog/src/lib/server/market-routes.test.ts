@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { BlogBindings } from "./http";
-import { fetchTradeBot, marketRoutes } from "./market-routes";
+import { fetchTrade, marketRoutes } from "./market-routes";
 
 function makeApp(platform?: App.Platform) {
   const app = new Hono<{ Bindings: BlogBindings }>();
@@ -14,16 +14,16 @@ function makeApp(platform?: App.Platform) {
 }
 
 describe("marketRoutes", () => {
-  it("dispatches through TRADE_BOT_SERVICE binding when TRADE_BOT_API_URL is unset", async () => {
-    const prev = process.env.TRADE_BOT_API_URL;
-    delete process.env.TRADE_BOT_API_URL;
+  it("dispatches through TRADE_SERVICE binding when TRADE_API_URL is unset", async () => {
+    const prev = process.env.TRADE_API_URL;
+    delete process.env.TRADE_API_URL;
     try {
       const fetchMock = vi.fn(async (req: Request) => {
-        expect(req.url).toBe("https://trade-bot.hasbai.xyz/api/market/chart?symbol=QQQ&tf=15m&days=7&before=1798071300");
+        expect(req.url).toBe("https://trade.hasbai.xyz/api/market/chart?symbol=QQQ&tf=15m&days=7&before=1798071300");
         return Response.json({ ok: true, symbol: "QQQ", tf: "15m", candles: [] });
       });
       const platform = {
-        env: { TRADE_BOT_SERVICE: { fetch: fetchMock } },
+        env: { TRADE_SERVICE: { fetch: fetchMock } },
       } as unknown as App.Platform;
 
       const app = makeApp(platform);
@@ -32,7 +32,7 @@ describe("marketRoutes", () => {
       expect(await res.json()).toEqual({ ok: true, symbol: "QQQ", tf: "15m", candles: [] });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
-      if (prev !== undefined) process.env.TRADE_BOT_API_URL = prev;
+      if (prev !== undefined) process.env.TRADE_API_URL = prev;
     }
   });
 
@@ -44,13 +44,13 @@ describe("marketRoutes", () => {
     expect((await app.request("/api/market/signals?limit=999")).status).toBe(400);
   });
 
-  it("returns 503 when upstream trade-bot fails or throws", async () => {
-    const prev = process.env.TRADE_BOT_API_URL;
-    delete process.env.TRADE_BOT_API_URL;
+  it("returns 503 when upstream trade fails or throws", async () => {
+    const prev = process.env.TRADE_API_URL;
+    delete process.env.TRADE_API_URL;
     try {
       const platform = {
         env: {
-          TRADE_BOT_SERVICE: {
+          TRADE_SERVICE: {
             fetch: async () => new Response("boom", { status: 500 }),
           },
         },
@@ -62,7 +62,7 @@ describe("marketRoutes", () => {
 
       const throwing = {
         env: {
-          TRADE_BOT_SERVICE: {
+          TRADE_SERVICE: {
             fetch: async () => {
               throw new Error("network down");
             },
@@ -72,44 +72,44 @@ describe("marketRoutes", () => {
       const res2 = await makeApp(throwing).request("/api/market/signals?symbol=QQQ");
       expect(res2.status).toBe(503);
     } finally {
-      if (prev !== undefined) process.env.TRADE_BOT_API_URL = prev;
+      if (prev !== undefined) process.env.TRADE_API_URL = prev;
     }
   });
 
-  it("falls back to TRADE_BOT_API_URL when service binding is absent", async () => {
-    const prev = process.env.TRADE_BOT_API_URL;
-    process.env.TRADE_BOT_API_URL = "http://127.0.0.1:4180/trade-bot";
+  it("falls back to TRADE_API_URL when service binding is absent", async () => {
+    const prev = process.env.TRADE_API_URL;
+    process.env.TRADE_API_URL = "http://127.0.0.1:4180/trade";
     try {
       const fetchImpl = vi.fn(async (req: Request) => {
-        expect(req.url).toBe("http://127.0.0.1:4180/trade-bot/api/market/overview");
+        expect(req.url).toBe("http://127.0.0.1:4180/trade/api/market/overview");
         return Response.json({ ok: true });
       }) as unknown as typeof fetch;
-      const res = await fetchTradeBot(undefined, "/api/market/overview", fetchImpl);
+      const res = await fetchTrade(undefined, "/api/market/overview", fetchImpl);
       expect(res.status).toBe(200);
     } finally {
-      if (prev === undefined) delete process.env.TRADE_BOT_API_URL;
-      else process.env.TRADE_BOT_API_URL = prev;
+      if (prev === undefined) delete process.env.TRADE_API_URL;
+      else process.env.TRADE_API_URL = prev;
     }
   });
 
-  it("prefers TRADE_BOT_API_URL over a stub TRADE_BOT_SERVICE when explicitly set", async () => {
-    const prev = process.env.TRADE_BOT_API_URL;
-    process.env.TRADE_BOT_API_URL = "http://127.0.0.1:4180/trade-bot";
+  it("prefers TRADE_API_URL over a stub TRADE_SERVICE when explicitly set", async () => {
+    const prev = process.env.TRADE_API_URL;
+    process.env.TRADE_API_URL = "http://127.0.0.1:4180/trade";
     try {
       const bindingFetch = vi.fn(async () => new Response("stub error", { status: 503 }));
       const fetchImpl = vi.fn(async (req: Request) => {
-        expect(req.url).toBe("http://127.0.0.1:4180/trade-bot/api/market/overview");
+        expect(req.url).toBe("http://127.0.0.1:4180/trade/api/market/overview");
         return Response.json({ ok: true });
       }) as unknown as typeof fetch;
       const platform = {
-        env: { TRADE_BOT_SERVICE: { fetch: bindingFetch } },
+        env: { TRADE_SERVICE: { fetch: bindingFetch } },
       } as unknown as App.Platform;
-      const res = await fetchTradeBot(platform, "/api/market/overview", fetchImpl);
+      const res = await fetchTrade(platform, "/api/market/overview", fetchImpl);
       expect(res.status).toBe(200);
       expect(bindingFetch).not.toHaveBeenCalled();
     } finally {
-      if (prev === undefined) delete process.env.TRADE_BOT_API_URL;
-      else process.env.TRADE_BOT_API_URL = prev;
+      if (prev === undefined) delete process.env.TRADE_API_URL;
+      else process.env.TRADE_API_URL = prev;
     }
   });
 });

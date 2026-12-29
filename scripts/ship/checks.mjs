@@ -5,7 +5,7 @@ import { declared, visualApps } from '../ci/scope.mjs';
 
 const TAIL_LINES = 80;
 
-export const ALL_APPS = ['financial', 'blog', 'zboard', 'tavern', 'images', 'ai', 'wechat', 'trade-bot'];
+export const ALL_APPS = ['financial', 'blog', 'zboard', 'tavern', 'images', 'ai', 'wechat', 'trade'];
 
 const APP_FILTER = {
   financial: 'financial',
@@ -15,7 +15,7 @@ const APP_FILTER = {
   images: 'images',
   ai: 'ai-service',
   wechat: 'wechat',
-  'trade-bot': 'trade-bot',
+  trade: 'trade',
 };
 
 /** Trim command output to the trailing N lines for compact error reporting. */
@@ -205,13 +205,13 @@ export function buildCheckPlan({ changedFiles, scopeProjects, changedApps = [] }
         { name: 'tavern:test:session-runtime', cmd: 'pnpm', args: ['--filter', filter, 'test:session-runtime'], cwd: '.' },
         { name: 'tavern:build', cmd: 'pnpm', args: ['--filter', filter, 'build'], cwd: '.' },
       );
-    } else if (app === 'trade-bot') {
+    } else if (app === 'trade') {
       steps.push(
-        { name: 'trade-bot:typecheck', cmd: 'pnpm', args: ['--filter', filter, 'typecheck'], cwd: '.' },
-        { name: 'trade-bot:d1-migrate', cmd: 'node', args: ['scripts/ship/d1-migrate-check.mjs', 'trade-bot'], cwd: '.' },
-        { name: 'trade-bot:test', cmd: 'pnpm', args: ['--filter', filter, 'test'], cwd: '.' },
-        { name: 'trade-bot:test:runtime', cmd: 'pnpm', args: ['--filter', filter, 'test:runtime'], cwd: '.' },
-        { name: 'trade-bot:build', cmd: 'pnpm', args: ['--filter', filter, 'build'], cwd: '.' },
+        { name: 'trade:typecheck', cmd: 'pnpm', args: ['--filter', filter, 'typecheck'], cwd: '.' },
+        { name: 'trade:d1-migrate', cmd: 'node', args: ['scripts/ship/d1-migrate-check.mjs', 'trade'], cwd: '.' },
+        { name: 'trade:test', cmd: 'pnpm', args: ['--filter', filter, 'test'], cwd: '.' },
+        { name: 'trade:test:runtime', cmd: 'pnpm', args: ['--filter', filter, 'test:runtime'], cwd: '.' },
+        { name: 'trade:build', cmd: 'pnpm', args: ['--filter', filter, 'build'], cwd: '.' },
       );
     }
   }

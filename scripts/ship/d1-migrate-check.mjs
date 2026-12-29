@@ -3,9 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const DB_NAME = { zboard: 'zboard', tavern: 'tavern', trade: 'trade-bot' };
 const target = process.argv[2];
-if (!['zboard', 'tavern', 'trade-bot'].includes(target)) {
-  console.error('Usage: node scripts/ship/d1-migrate-check.mjs <zboard|tavern|trade-bot>');
+if (!Object.hasOwn(DB_NAME, target)) {
+  console.error('Usage: node scripts/ship/d1-migrate-check.mjs <zboard|tavern|trade>');
   process.exit(1);
 }
 
@@ -13,7 +14,7 @@ const dir = mkdtempSync(join(tmpdir(), `hasbai-d1-${target}-`));
 try {
   const res = spawnSync(
     'pnpm',
-    ['--dir', `apps/${target}`, 'exec', 'wrangler', 'd1', 'migrations', 'apply', target, '--local', '--persist-to', dir],
+    ['--dir', `apps/${target}`, 'exec', 'wrangler', 'd1', 'migrations', 'apply', DB_NAME[target], '--local', '--persist-to', dir],
     {
       input: 'y\n',
       stdio: ['pipe', 'inherit', 'inherit'],

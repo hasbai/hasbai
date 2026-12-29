@@ -1,4 +1,4 @@
-// One-time historical signal backfill for trade-bot D1.
+// One-time historical signal backfill for trade D1.
 // Bundles worker/signals.ts + worker/indicators.ts via esbuild (shipped with wrangler) so replay logic is 100% identical to production.
 import { maintenanceDb } from './d1-maintenance.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -60,7 +60,7 @@ const require = createRequire(import.meta.url);
 const runtimeRequire = createRequire(require.resolve('wrangler'));
 const { build } = runtimeRequire('esbuild');
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'trade-bot-backfill-'));
+const tmpDir = mkdtempSync(join(tmpdir(), 'trade-backfill-'));
 try {
   const entryPath = join(tmpDir, 'entry.ts');
   const outPath = join(tmpDir, 'bundle.mjs');

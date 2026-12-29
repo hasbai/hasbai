@@ -55,7 +55,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({...item,...value,id:value.content_id,translation:undefined,translations:translated(item).translation,tag_ids:links.filter(link=>link.article_id===item.id).map(link=>link.tag_id)}));return;
   }
   if (url.pathname === '/api/locales') {res.end(JSON.stringify({locales,available:["zh-CN","zh-TW","en-US"]}));return;}
-  if (url.pathname === '/trade-bot/api/market/overview') {
+  if (url.pathname === '/trade/api/market/overview') {
     const baseMs = Date.parse('2026-12-22T15:00:00Z');
     res.end(JSON.stringify({
       ok: true,
@@ -87,7 +87,7 @@ createServer(async (req, res) => {
     }));
     return;
   }
-  if (url.pathname === '/trade-bot/api/market/chart') {
+  if (url.pathname === '/trade/api/market/chart') {
     const symbol = (url.searchParams.get('symbol') || 'QQQ').toUpperCase();
     const tf = url.searchParams.get('tf') || '15m';
     const stepSec = tf === '5m' ? 300 : tf === '1h' ? 3600 : tf === '1d' ? 86400 : 900;

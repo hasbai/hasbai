@@ -11,7 +11,7 @@ ACCOUNT = "5cecc63c78acf8f5473f8745f4244448"
 BASE = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/"
 REPO_CONNECTION = "15057c45-fe8f-4114-865e-e91e948ef5c6"
 BUILD_TOKEN = "dc39310a-c07e-4c39-87de-94ee4c73764d"
-TRIGGER_NAME = "Trade Bot production"
+TRIGGER_NAME = "Trade production"
 
 token = sys.stdin.read().strip()
 if not token:
@@ -32,12 +32,12 @@ def api(method, path, data=None):
     return value["result"]
 
 
-worker = next((w for w in api("GET", "workers/scripts") if w["id"] == "trade-bot"), None)
+worker = next((w for w in api("GET", "workers/scripts") if w["id"] == "trade"), None)
 if worker:
     worker_id = worker["tag"]
 else:
     observability = {"enabled": True, "head_sampling_rate": 1, "traces": {"enabled": False, "head_sampling_rate": 0}}
-    worker_id = api("POST", "workers/workers", {"name": "trade-bot", "observability": observability})["id"]
+    worker_id = api("POST", "workers/workers", {"name": "trade", "observability": observability})["id"]
 
 triggers = api("GET", f"builds/workers/{worker_id}/triggers")
 existing = next((t for t in triggers if t.get("branch_includes") == ["main"]), None)
@@ -46,12 +46,12 @@ config = {
     "repo_connection_uuid": REPO_CONNECTION,
     "build_token_uuid": BUILD_TOKEN,
     "trigger_name": TRIGGER_NAME,
-    "build_command": "pnpm --filter trade-bot build",
-    "deploy_command": "pnpm --filter trade-bot exec wrangler deploy",
+    "build_command": "pnpm --filter trade build",
+    "deploy_command": "pnpm --filter trade exec wrangler deploy",
     "root_directory": "/",
     "branch_includes": ["main"],
     "branch_excludes": [],
-    "path_includes": ["apps/trade-bot/**", "packages/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json"],
+    "path_includes": ["apps/trade/**", "packages/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json"],
     "path_excludes": [],
     "build_caching_enabled": False,
 }
@@ -64,4 +64,4 @@ verified = api("GET", f"builds/workers/{worker_id}/triggers")
 match = next(t for t in verified if t.get("trigger_name") == TRIGGER_NAME)
 if match["build_command"] != config["build_command"] or match["branch_includes"] != ["main"]:
     raise RuntimeError("Build trigger verification failed")
-print(json.dumps({"worker": "trade-bot", "workerTag": worker_id, "triggerId": match["trigger_uuid"], "paths": match["path_includes"]}))
+print(json.dumps({"worker": "trade", "workerTag": worker_id, "triggerId": match["trigger_uuid"], "paths": match["path_includes"]}))

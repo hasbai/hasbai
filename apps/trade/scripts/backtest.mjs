@@ -1,4 +1,4 @@
-// Strict zero-lookahead local strategy backtester & optimizer for trade-bot.
+// Strict zero-lookahead local strategy backtester & optimizer for trade.
 // Bundles worker/signals.ts + worker/indicators.ts via wrangler's esbuild
 // so indicator math and signal generation match production exactly.
 //
@@ -31,9 +31,9 @@ function getArgValue(flag) {
 }
 
 function resolveDefaultFile() {
-  const history = join(root, '.local-trade-bot', 'QQQ-history.json');
+  const history = join(root, '.local-trade', 'QQQ-history.json');
   if (existsSync(history)) return history;
-  return join(root, '.local-trade-bot', 'QQQ-d1-snapshot.json');
+  return join(root, '.local-trade', 'QQQ-d1-snapshot.json');
 }
 
 function findFirstBarAtOrAfter(bars, targetTs) {
@@ -578,7 +578,7 @@ const require = createRequire(import.meta.url);
 const runtimeRequire = createRequire(require.resolve('wrangler'));
 const { build } = runtimeRequire('esbuild');
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'trade-bot-backtest-'));
+const tmpDir = mkdtempSync(join(tmpdir(), 'trade-backtest-'));
 try {
   const entryPath = join(tmpDir, 'entry.ts');
   const outPath = join(tmpDir, 'bundle.mjs');

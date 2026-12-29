@@ -1,4 +1,4 @@
-// Local historical bar fetcher for trade-bot strategy research & backtesting.
+// Local historical bar fetcher for trade strategy research & backtesting.
 // Supports either Tiingo API (--source tiingo, requires local TIINGO_API_KEY)
 // or read-only remote D1 export (--source d1-remote).
 import { DEFAULT_BAR_LIMIT } from './d1-maintenance.mjs';
@@ -110,7 +110,7 @@ const symbol = (getArgValue('--symbol') ?? 'QQQ').trim().toUpperCase();
 const startDate = (getArgValue('--start') ?? '2026-01-01').trim();
 const endDate = (getArgValue('--end') ?? utcDateStr(Date.now() + DAY_MS)).trim();
 const defaultFileName = source === 'd1-remote' ? `${symbol}-d1-snapshot.json` : `${symbol}-history.json`;
-const outPath = resolve(getArgValue('--out') ?? join(root, '.local-trade-bot', defaultFileName));
+const outPath = resolve(getArgValue('--out') ?? join(root, '.local-trade', defaultFileName));
 
 if (source !== 'tiingo' && source !== 'd1-remote') {
   console.error('Invalid --source. Use "tiingo" or "d1-remote".');
@@ -152,7 +152,7 @@ const apiKey = resolveTiingoKey();
 if (!apiKey) {
   console.error(
     'Missing TIINGO_API_KEY. Production stores it in Cloudflare Secrets Store (write-only). ' +
-      'To fetch 2026 YTD history locally, add TIINGO_API_KEY=<your-key> to repo root .env or apps/trade-bot/.dev.vars (both are gitignored).',
+      'To fetch 2026 YTD history locally, add TIINGO_API_KEY=<your-key> to repo root .env or apps/trade/.dev.vars (both are gitignored).',
   );
   process.exit(1);
 }
@@ -161,7 +161,7 @@ const require = createRequire(import.meta.url);
 const runtimeRequire = createRequire(require.resolve('wrangler'));
 const { build } = runtimeRequire('esbuild');
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'trade-bot-fetch-'));
+const tmpDir = mkdtempSync(join(tmpdir(), 'trade-fetch-'));
 try {
   const entryPath = join(tmpDir, 'entry.ts');
   const bundlePath = join(tmpDir, 'tiingo.mjs');

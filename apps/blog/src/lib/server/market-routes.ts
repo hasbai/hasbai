@@ -21,15 +21,15 @@ const signalsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-const DEFAULT_TRADE_BOT_ORIGIN = "https://trade-bot.hasbai.xyz";
+const DEFAULT_TRADE_ORIGIN = "https://trade.hasbai.xyz";
 
-export async function fetchTradeBot(
+export async function fetchTrade(
   platform: App.Platform | undefined,
   pathWithQuery: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   const envOrigin =
-    typeof process !== "undefined" ? process.env?.TRADE_BOT_API_URL?.replace(/\/+$/, "") : undefined;
+    typeof process !== "undefined" ? process.env?.TRADE_API_URL?.replace(/\/+$/, "") : undefined;
   if (envOrigin) {
     return fetchImpl(
       new Request(`${envOrigin}${pathWithQuery}`, {
@@ -39,9 +39,9 @@ export async function fetchTradeBot(
       }),
     );
   }
-  const binding = (platform?.env as { TRADE_BOT_SERVICE?: { fetch: typeof fetch } } | undefined)
-    ?.TRADE_BOT_SERVICE;
-  const request = new Request(`${DEFAULT_TRADE_BOT_ORIGIN}${pathWithQuery}`, {
+  const binding = (platform?.env as { TRADE_SERVICE?: { fetch: typeof fetch } } | undefined)
+    ?.TRADE_SERVICE;
+  const request = new Request(`${DEFAULT_TRADE_ORIGIN}${pathWithQuery}`, {
     method: "GET",
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(10_000),
@@ -54,7 +54,7 @@ async function proxyMarket(
   pathWithQuery: string,
 ): Promise<{ status: number; body: unknown; cacheControl: string }> {
   try {
-    const upstream = await fetchTradeBot(platform, pathWithQuery);
+    const upstream = await fetchTrade(platform, pathWithQuery);
     if (!upstream.ok) {
       return {
         status: 503,

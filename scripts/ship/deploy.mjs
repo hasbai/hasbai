@@ -11,7 +11,7 @@ export const WORKERS = [
   { project: 'images', worker: 'images' },
   { project: 'ai', worker: 'ai' },
   { project: 'wechat', worker: 'wechat' },
-  { project: 'trade-bot', worker: 'trade-bot' },
+  { project: 'trade', worker: 'trade' },
 ];
 
 /** Match a repo-relative file path against a Cloudflare Builds glob pattern. */

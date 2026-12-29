@@ -34,7 +34,7 @@ const e2eEnv = appName === 'financial'
     ? {
         PUBLIC_DATA_API_URL: 'http://127.0.0.1:4180/rest/v1',
         PUBLIC_ANONYMOUS_AUTH_URL: 'http://127.0.0.1:4180/auth',
-        TRADE_BOT_API_URL: 'http://127.0.0.1:4180/trade-bot',
+        TRADE_API_URL: 'http://127.0.0.1:4180/trade',
       }
     : {};
 run('pnpm', ['exec', 'vite', 'build', '--mode', 'e2e'], { ...process.env, ...e2eEnv });

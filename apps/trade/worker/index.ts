@@ -53,7 +53,7 @@ async function withEdgeCache(
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    return observeRequest(request, 'trade-bot', env.VERSION?.id, async () => {
+    return observeRequest(request, 'trade', env.VERSION?.id, async () => {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method !== 'GET') {
@@ -66,29 +66,29 @@ export default {
           const summary = await getHealthSummary(env.DB, env.DEFAULT_TICKERS || 'QQQ');
           return json({
             ok: true,
-            service: 'trade-bot',
+            service: 'trade',
             version: env.VERSION?.id,
             marketOpen24x5: isMarketOpen24x5(now),
             ...summary,
           });
         } catch (error) {
           console.error({
-            event: 'trade_bot_health_error',
+            event: 'trade_health_error',
             error: error instanceof Error ? error.name : 'unknown',
           });
-          return json({ ok: false, service: 'trade-bot', version: env.VERSION?.id }, 503);
+          return json({ ok: false, service: 'trade', version: env.VERSION?.id }, 503);
         }
       }
 
       if (path === '/api/market/overview') {
-        const cacheKey = 'https://trade-bot.hasbai.xyz/api/market/overview';
+        const cacheKey = 'https://trade.hasbai.xyz/api/market/overview';
         return withEdgeCache(cacheKey, ctx, async () => {
           try {
             const data = await getMarketOverview(env.DB, env.DEFAULT_TICKERS || 'QQQ');
             return json(data, 200, `public, max-age=${MARKET_CACHE_TTL_SEC}, s-maxage=${MARKET_CACHE_TTL_SEC}`);
           } catch (error) {
             console.error({
-              event: 'trade_bot_overview_error',
+              event: 'trade_overview_error',
               error: error instanceof Error ? error.name : 'unknown',
             });
             return json({ ok: false, error: '行情概览暂时不可用' }, 503);
@@ -104,14 +104,14 @@ export default {
         if (before !== undefined && (!Number.isInteger(before) || before <= 0 || before > 253402300799)) {
           return json({ error: '图表参数无效' }, 400);
         }
-        const cacheKey = `https://trade-bot.hasbai.xyz/api/market/chart?symbol=${encodeURIComponent(symbol)}&tf=${tf}&days=${days}${before ? `&before=${before}` : ''}`;
+        const cacheKey = `https://trade.hasbai.xyz/api/market/chart?symbol=${encodeURIComponent(symbol)}&tf=${tf}&days=${days}${before ? `&before=${before}` : ''}`;
         return withEdgeCache(cacheKey, ctx, async () => {
           try {
             const data = await getMarketChart(env.DB, { symbol, tf, days, before });
             return json(data, 200, `public, max-age=${MARKET_CACHE_TTL_SEC}, s-maxage=${MARKET_CACHE_TTL_SEC}`);
           } catch (error) {
             console.error({
-              event: 'trade_bot_chart_error',
+              event: 'trade_chart_error',
               symbol,
               tf,
               error: error instanceof Error ? error.name : 'unknown',
@@ -125,14 +125,14 @@ export default {
         const symbol = normalizeSymbol(url.searchParams.get('symbol'), 'QQQ');
         const rawLimit = Number(url.searchParams.get('limit'));
         const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.max(1, Math.round(rawLimit))) : 100;
-        const cacheKey = `https://trade-bot.hasbai.xyz/api/market/signals?symbol=${encodeURIComponent(symbol)}&limit=${limit}`;
+        const cacheKey = `https://trade.hasbai.xyz/api/market/signals?symbol=${encodeURIComponent(symbol)}&limit=${limit}`;
         return withEdgeCache(cacheKey, ctx, async () => {
           try {
             const data = await getMarketSignals(env.DB, { symbol, limit });
             return json(data, 200, `public, max-age=${MARKET_CACHE_TTL_SEC}, s-maxage=${MARKET_CACHE_TTL_SEC}`);
           } catch (error) {
             console.error({
-              event: 'trade_bot_signals_error',
+              event: 'trade_signals_error',
               symbol,
               error: error instanceof Error ? error.name : 'unknown',
             });
@@ -157,7 +157,7 @@ export default {
       .then(() => tickAll(env))
       .then((res) => {
         console.info({
-          event: 'trade_bot_tick',
+          event: 'trade_tick',
           ok: res.ok,
           skipped: res.skipped ?? null,
           tickers: res.results.map((r) => ({
@@ -177,7 +177,7 @@ export default {
       })
       .catch((error) => {
         console.error({
-          event: 'trade_bot_tick_failed',
+          event: 'trade_tick_failed',
           error: error instanceof Error ? error.name : 'unknown',
         });
       });

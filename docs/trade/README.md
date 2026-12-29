@@ -1,13 +1,13 @@
-# Trade Bot 24×5 自动盯盘
+# Trade 24×5 自动盯盘与交易脚本
 
-`apps/trade-bot` 是无前端的 Cloudflare Worker（`trade-bot.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`），将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至 Cloudflare D1（`trade-bot`），并复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。
+`apps/trade` 是无前端的 Cloudflare Worker（`trade.hasbai.xyz`），通过 Tiingo 24×5 Consolidated Real-Time API 自动盯盘美股标的（默认 `QQQ`），将完整 K 线、告警信号与 `1h/4h/12h/24h` 方向性胜率回填结果持久化至既有 Cloudflare D1 数据库（因 D1 不支持原地改名，继续沿用 `trade-bot`），并复用 Secrets Store 凭据经 `@hasbai/messaging` 向 Telegram 推送通知。仓库同时在 `apps/trade/tradingview/` 存放 TradingView Pine Script v6 指标脚本。
 
 ## 架构与约束
 
 - **调度与时效**：Cron Trigger `*/5 * * * *` 驱动 `tickAll()`，整点后等待至 `8s`（`BAR_SETTLE_DELAY_MS`）再拉取并仅持久化/评估已收盘 `5m` K 线（`bar.ts + 5m <= now`），延迟约 `8–10s`；末尾无成交的静默大周期柱子在边界后 `< 10m` 内立即封口（避免晚 5 分钟）。美东周五 `20:05` 至周日 `19:55` 自动跳过外部请求。
 - **无管理令牌**：仅公开只读 `GET /health` 与 `GET /api/market/{overview,chart,signals}`（Edge 缓存 60s，不含密钥或内部 SuperTrend 种子），不暴露未鉴权写接口。
 - **D1 读写优化**：`0003_optimize_indexes.sql` 移除冗余 `bars_5m_symbol_ts_idx`（复用主键 `(symbol, ts)` B-tree），新增待投递部分索引 `signals_pending_idx`；稳态轮询仅拉取与写入最近重叠窗口（`ON CONFLICT ... DO UPDATE ... WHERE` 仅在数值变更时写盘），使用 `ORDER BY ... DESC LIMIT 1` 替代全表 `COUNT(*)`，无新 K 线时短路跳过重算。
-- **本地研究与回填脚本**：`scripts/fetch-history.mjs` 拉取/导出历史 K 线至 `.local-trade-bot/`；`scripts/backtest.mjs` 执行零未来信息回测（下一根开盘成交、双边滑点、止损优先）；`scripts/upload-history-d1.mjs` 按安全日写预算倒序补齐 D1；`scripts/backfill-signals.mjs [--replace-backfill]` 以 `delivery_status = 'backfill'` 幂等写入信号、前向收益与 `openPosition`，不会触发 Telegram 补发。
+- **本地研究与回填脚本**：`scripts/fetch-history.mjs` 拉取/导出历史 K 线至 `.local-trade/`；`scripts/backtest.mjs` 执行零未来信息回测（下一根开盘成交、双边滑点、止损优先）；`scripts/upload-history-d1.mjs` 按安全日写预算倒序补齐 D1；`scripts/backfill-signals.mjs [--replace-backfill]` 以 `delivery_status = 'backfill'` 幂等写入信号、前向收益与 `openPosition`，不会触发 Telegram 补发。
 - **不接管 Webhook**：复用 `saki_main_bot` 时仅做单向 `sendMessage` 推送，**严禁调用 `setWebhook`**（Webhook 归属 `tavern.hasbai.xyz`）。
 - **Secrets Store 共享复用**（`default_secrets_store`）：
   - `TIINGO_API_KEY`
@@ -53,11 +53,16 @@ GROUP BY kind
 ORDER BY kind;
 ```
 
+## TradingView 脚本
+
+- 极简高性能 ICT 核心指标（MSS/BOS、FVG/CE、BSL/SSL 流动性与 PDH/PDL）：[ict-core.pine](../../apps/trade/tradingview/ict-core.pine)
+- 使用、调参与 Pine Profiler 测速说明：[tradingview/README.md](../../apps/trade/tradingview/README.md)
+
 ## 本地检查
 
 ```sh
-pnpm --filter trade-bot typecheck
-pnpm --filter trade-bot test
-pnpm --filter trade-bot test:runtime
-pnpm --filter trade-bot build
+pnpm --filter trade typecheck
+pnpm --filter trade test
+pnpm --filter trade test:runtime
+pnpm --filter trade build
 ```
