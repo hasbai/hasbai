@@ -26,7 +26,8 @@ const string grpStyle  = "4. Colors"
 
 bool   showStruct         = input.bool(true, "Show MSS / BOS", group = grpStruct)
 bool   showLiqLines       = input.bool(true, "Show Active BSL / SSL Lines", group = grpStruct)
-bool   showDol            = input.bool(true, "Show DOL (Nearest Untouched Levels)", group = grpStruct)
+bool   showDol            = input.bool(true, "Show DOL (EQH / EQL First)", group = grpStruct)
+float  eqAtr              = input.float(0.1, "Equal High / Low Tolerance (x ATR14)", minval = 0, maxval = 1, step = 0.05, group = grpStruct)
 bool   showSweep          = input.bool(true, "Show Liquidity Sweeps", group = grpStruct)
 int    swingLen           = input.int(5, "Swing Length", minval = 2, maxval = 20, group = grpStruct)
 int    maxStructDraw      = input.int(16, "Max Structure Breaks Drawn", minval = 4, maxval = 30, group = grpStruct)
@@ -85,20 +86,45 @@ var bool  sslActive = false
 var bool  sslSwept  = false
 var bool  sslTouched = false
 
+// Each call tracks one side. Negate lows so the outer edge is always the maximum.
+// Process the first pivot's touches on the pivot timeline, excluding the second pivot.
+equalLevel(float pivot, float extreme, float tolerance) =>
+    var float first = na
+    var int firstBar = na
+    var float target = na
+    var int anchor = na
+    if extreme >= target
+        target := na
+    if barstate.isconfirmed
+        if not na(pivot)
+            if not na(first) and math.abs(pivot - first) <= tolerance
+                target := math.max(first, pivot)
+                anchor := firstBar
+            first := pivot
+            firstBar := bar_index - swingLen
+        else if extreme[swingLen] >= first
+            first := na
+    [target, anchor]
+
+float eqTolerance = eqAtr == 0 ? 0 : atrVal[swingLen] * eqAtr
+[eqh, eqhBar] = equalLevel(ph, high, eqTolerance)
+[negativeEql, eqlBar] = equalLevel(-pl, -low, eqTolerance)
+float eql = -negativeEql
+
 // 0 = undefined, 1 = bullish, -1 = bearish
 var int trend = 0
 
 var array<line>  structLines  = array.new<line>()
 var array<label> structLabels = array.new<label>()
 
-if not na(ph)
+if barstate.isconfirmed and not na(ph)
     bslPrice  := ph
     bslBar    := bar_index - swingLen
     bslActive := true
     bslSwept  := false
     bslTouched := false
 
-if not na(pl)
+if barstate.isconfirmed and not na(pl)
     sslPrice  := pl
     sslBar    := bar_index - swingLen
     sslActive := true
@@ -115,7 +141,7 @@ bool sslSweep  = false
 int minAnchorBar = math.max(0, bar_index - (TIME_BUFFER_BARS - 1))
 
 // Bullish structure break (body close above BSL)
-if bslActive and not na(bslPrice) and close > bslPrice
+if barstate.isconfirmed and bslActive and not na(bslPrice) and close > bslPrice
     bool isMss = trend == -1
     bullMss   := isMss
     bullBos   := not isMss
@@ -144,7 +170,7 @@ if bslActive and not na(bslPrice) and close > bslPrice
         array.push(structLabels, lb)
 
 // Bearish structure break (body close below SSL)
-if sslActive and not na(sslPrice) and close < sslPrice
+if barstate.isconfirmed and sslActive and not na(sslPrice) and close < sslPrice
     bool isMss = trend == 1
     bearMss   := isMss
     bearBos   := not isMss
@@ -179,11 +205,11 @@ if sslActive and low <= sslPrice
     sslTouched := true
 
 // Liquidity sweeps (wick through level, close back inside)
-if bslActive and not bslSwept and not na(bslPrice) and high > bslPrice and close <= bslPrice
+if barstate.isconfirmed and bslActive and not bslSwept and not na(bslPrice) and high > bslPrice and close <= bslPrice
     bslSwept := true
     bslSweep := true
 
-if sslActive and not sslSwept and not na(sslPrice) and low < sslPrice and close >= sslPrice
+if barstate.isconfirmed and sslActive and not sslSwept and not na(sslPrice) and low < sslPrice and close >= sslPrice
     sslSwept := true
     sslSweep := true
 
@@ -330,6 +356,27 @@ var label pdhLabel = label(na)
 var line  pdlLine  = line(na)
 var label pdlLabel = label(na)
 
+drawEqual(bool active, int anchor, float price, string caption, int rightX) =>
+    var line level = na
+    var label tag = na
+    if active
+        int leftX = math.max(anchor, minAnchorBar)
+        string txt = caption + str.tostring(price, format.mintick)
+        if na(level)
+            level := line.new(leftX, price, rightX, price, color = liqColor, width = 2)
+            tag := label.new(rightX, price, txt, style = label.style_label_left, color = liqColor, textcolor = labelTextCol, size = size.small)
+        else
+            line.set_xy1(level, leftX, price)
+            line.set_xy2(level, rightX, price)
+            label.set_xy(tag, rightX, price)
+            label.set_text(tag, txt)
+    else if not na(level)
+        line.delete(level)
+        label.delete(tag)
+        level := na
+        tag := na
+    level
+
 if barstate.islast
     int rightX = bar_index + extendBars
 
@@ -342,11 +389,16 @@ if barstate.islast
             if not na(ce)
                 line.set_x2(ce, rightX)
 
-    // DOL candidates share existing levels. Prefer the swing on a tie.
-    bool swingUp = showDol and bslActive and not bslTouched
-    bool swingDown = showDol and sslActive and not sslTouched
-    bool dayUp = showDol and dayCovered and not na(pdh) and not pdhSwept
-    bool dayDown = showDol and dayCovered and not na(pdl) and not pdlSwept
+    bool hasEqh = showDol and not na(eqh)
+    bool hasEql = showDol and not na(eql)
+    drawEqual(hasEqh, eqhBar, eqh, "DOL ↑ EQH ", rightX + 6)
+    drawEqual(hasEql, eqlBar, eql, "DOL ↓ EQL ", rightX + 6)
+
+    // Fall back to the nearer untouched swing or daily level on each side.
+    bool swingUp = showDol and not hasEqh and bslActive and not bslTouched
+    bool swingDown = showDol and not hasEql and sslActive and not sslTouched
+    bool dayUp = showDol and not hasEqh and dayCovered and not na(pdh) and not pdhSwept
+    bool dayDown = showDol and not hasEql and dayCovered and not na(pdl) and not pdlSwept
     bool dolPdh = dayUp and (not swingUp or pdh < bslPrice)
     bool dolPdl = dayDown and (not swingDown or pdl > sslPrice)
     bool dolBsl = swingUp and not dolPdh
@@ -355,7 +407,7 @@ if barstate.islast
     bool sameLow = dolSsl and dayDown and sslPrice == pdl
 
     // Active BSL line & label
-    if (showLiqLines or dolBsl) and bslActive and not na(bslPrice) and not na(bslBar)
+    if (showLiqLines or dolBsl) and bslActive and not na(bslPrice) and not na(bslBar) and not (hasEqh and eqh == bslPrice)
         int bslX1 = math.max(bslBar, minAnchorBar)
         string bslTxt = bslSwept ? "BSL (swept)" : "BSL"
         if dolBsl
@@ -375,7 +427,7 @@ if barstate.islast
         bslLabel := label(na)
 
     // Active SSL line & label
-    if (showLiqLines or dolSsl) and sslActive and not na(sslPrice) and not na(sslBar)
+    if (showLiqLines or dolSsl) and sslActive and not na(sslPrice) and not na(sslBar) and not (hasEql and eql == sslPrice)
         int sslX1 = math.max(sslBar, minAnchorBar)
         string sslTxt = sslSwept ? "SSL (swept)" : "SSL"
         if dolSsl
@@ -396,7 +448,7 @@ if barstate.islast
 
     // PDH line & label
     int pdStart = math.max(na(dayStartBar) ? bar_index : dayStartBar, minAnchorBar)
-    if (showPdhPdl or dolPdh) and not sameHigh and not na(pdh)
+    if (showPdhPdl or dolPdh) and not sameHigh and not na(pdh) and not (hasEqh and eqh == pdh)
         string pdhTxt = pdhSwept ? "PDH ✓" : "PDH"
         if dolPdh
             pdhTxt := "DOL ↑ PDH " + str.tostring(pdh, format.mintick)
@@ -415,7 +467,7 @@ if barstate.islast
         pdhLabel := label(na)
 
     // PDL line & label
-    if (showPdhPdl or dolPdl) and not sameLow and not na(pdl)
+    if (showPdhPdl or dolPdl) and not sameLow and not na(pdl) and not (hasEql and eql == pdl)
         string pdlTxt = pdlSwept ? "PDL ✓" : "PDL"
         if dolPdl
             pdlTxt := "DOL ↓ PDL " + str.tostring(pdl, format.mintick)
