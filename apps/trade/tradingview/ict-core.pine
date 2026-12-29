@@ -287,6 +287,7 @@ if bullFvg or bearFvg
 float pdh = na
 float pdl = na
 var int  dayStartBar = na
+var bool dayCovered = false
 var bool pdhSwept    = false
 var bool pdlSwept    = false
 
@@ -299,12 +300,15 @@ if showPdhPdl or showDol
         pdh := reqPdh
         pdl := reqPdl
         if isNewDay or na(dayStartBar)
+            // The first calculated bar may be mid-session on short timeframes.
+            dayCovered := not na(dayStartBar) or time == time("D")
             dayStartBar := bar_index
             pdhSwept    := false
             pdlSwept    := false
     else if timeframe.isdaily and timeframe.multiplier == 1
         pdh         := high[1]
         pdl         := low[1]
+        dayCovered  := true
         dayStartBar := bar_index
         pdhSwept    := false
         pdlSwept    := false
@@ -341,8 +345,8 @@ if barstate.islast
     // DOL candidates share existing levels. Prefer the swing on a tie.
     bool swingUp = showDol and bslActive and not bslTouched
     bool swingDown = showDol and sslActive and not sslTouched
-    bool dayUp = showDol and not na(pdh) and not pdhSwept
-    bool dayDown = showDol and not na(pdl) and not pdlSwept
+    bool dayUp = showDol and dayCovered and not na(pdh) and not pdhSwept
+    bool dayDown = showDol and dayCovered and not na(pdl) and not pdlSwept
     bool dolPdh = dayUp and (not swingUp or pdh < bslPrice)
     bool dolPdl = dayDown and (not swingDown or pdl > sslPrice)
     bool dolBsl = swingUp and not dolPdh
