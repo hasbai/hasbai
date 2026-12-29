@@ -534,7 +534,7 @@ async function tickTicker(
         : error instanceof Error
           ? error.name
           : 'unknown_error';
-    console.warn({ event: 'trade_bot_ticker_error', symbol, error: safeError });
+    console.warn({ event: 'trade_ticker_error', symbol, error: safeError });
     await recordTickerError(db, symbol, now, safeError, leaseOwner);
     return {
       symbol,

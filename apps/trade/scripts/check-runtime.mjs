@@ -12,7 +12,7 @@ const { Miniflare, convertV4MiniflareOptions } = runtimeRequire('miniflare');
 const { build } = runtimeRequire('esbuild');
 
 const root = resolve(import.meta.dirname, '..');
-const persist = mkdtempSync(join(tmpdir(), 'trade-bot-runtime-'));
+const persist = mkdtempSync(join(tmpdir(), 'trade-runtime-'));
 const migrationDir = resolve(root, 'migrations');
 const migrationSqls = readdirSync(migrationDir)
   .filter((name) => name.endsWith('.sql'))
@@ -197,7 +197,7 @@ const options = () =>
       DEFAULT_TICKERS: 'QQQ',
       ALERT_TIMEZONE: 'Asia/Shanghai',
     },
-    d1Databases: { DB: 'trade-bot-test' },
+    d1Databases: { DB: 'trade-test' },
     resourcePersistencePath: persist,
     outboundService: outbound,
   });
@@ -239,17 +239,17 @@ try {
   await assert.rejects(reserveWrites(query, '2000-01-01', 0, 1), /UTC day changed/);
 
   // 1. Public health check returns 200; unknown/admin paths return 404 (no ADMIN_TOKEN)
-  const health = await runtime.dispatchFetch('https://trade-bot.test/health');
+  const health = await runtime.dispatchFetch('https://trade.test/health');
   assert.equal(health.status, 200);
   const hBody = await health.json();
-  assert.equal(hBody.service, 'trade-bot');
+  assert.equal(hBody.service, 'trade');
   assert.deepEqual(hBody.watchlist, ['QQQ']);
 
-  const adminGone = await runtime.dispatchFetch('https://trade-bot.test/api/admin/status');
+  const adminGone = await runtime.dispatchFetch('https://trade.test/api/admin/status');
   assert.equal(adminGone.status, 404);
 
   // 2. Bootstrap tick ingests 5m + 1D bars silently
-  const boot = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const boot = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(boot.ok, true);
   assert.equal(boot.results[0].bootstrapped, true);
   assert.equal(boot.results[0].signalsEmitted, 0);
@@ -257,7 +257,7 @@ try {
   // window must be free, and a single OHLCV revision must update just the table row.
   assert.equal(boot.results[0].barRowsWritten, 2 * (phase1Bars.length + dailyBars.length));
   const replayBars = async () => {
-    const tick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+    const tick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
     assert.equal(tick.ok, true);
     return tick.results[0].barRowsWritten;
   };
@@ -271,7 +271,7 @@ try {
   // 3. Phase 2 bars emit 5m anomaly + 1H trend flip and send Telegram messages
   for (let i = 1; i <= phase2Extra.length; i++) {
     activeBars = [...phase1Bars, ...phase2Extra.slice(0, i)];
-    const step = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+    const step = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
     assert.equal(step.ok, true);
     assert.equal(step.results[0].barRowsWritten, 2);
   }
@@ -282,11 +282,11 @@ try {
 
   // 4. Phase 3 bars >= 24h later trigger automatic D1 outcome backfill
   activeBars = phase3All;
-  const evalTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const evalTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(evalTick.ok, true);
   assert.ok(evalTick.results[0].outcomesUpdated >= 2);
 
-  const signals = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const signals = await (await runtime.dispatchFetch('https://trade.test/__test/signals')).json();
   assert.equal(signals.length, telegramSent.length);
   const bearFlip = signals.find((s) => s.kind === 'TREND_BEAR');
   assert.ok(bearFlip);
@@ -299,17 +299,17 @@ try {
   const countBefore = telegramSent.length;
   await runtime.dispose();
   runtime = new Miniflare(options());
-  const retick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const retick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(retick.ok, true);
   assert.equal(retick.results[0].signalsEmitted, 0);
   assert.equal(telegramSent.length, countBefore);
 
-  const healthAfter = await (await runtime.dispatchFetch('https://trade-bot.test/health')).json();
+  const healthAfter = await (await runtime.dispatchFetch('https://trade.test/health')).json();
   assert.equal(healthAfter.signalsTotal, countBefore);
 
   // 6. Pending signal delivery recovery after atomic commitEvaluation
   const nowMs = Date.now();
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -318,18 +318,18 @@ try {
       params: [nowMs, nowMs],
     }),
   });
-  const pendingTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const pendingTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(pendingTick.ok, true);
   assert.equal(pendingTick.results[0].signalsSent, 1);
   assert.equal(telegramSent.length, countBefore + 1);
-  const afterPending = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const afterPending = await (await runtime.dispatchFetch('https://trade.test/__test/signals')).json();
   const recovered = afterPending.find((s) => s.reason === undefined && s.price === 655.5 && s.kind === 'TREND_BULL');
   assert.ok(recovered, 'expected recovered pending signal row');
   assert.equal(recovered.delivery_status, 'sent');
 
   // 6b. Retryable Telegram HTTP 429 preserves retry:<epochMs>, respects backoff, and succeeds later
   const retryNow = Date.now();
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -341,32 +341,32 @@ try {
   telegramMode = 'rate_limit';
   const attemptsBefore429 = telegramAttempts;
   const sentBefore429 = telegramSent.length;
-  await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' });
+  await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' });
   assert.equal(telegramAttempts, attemptsBefore429 + 1);
   assert.equal(telegramSent.length, sentBefore429);
-  const after429 = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const after429 = await (await runtime.dispatchFetch('https://trade.test/__test/signals')).json();
   const retryRow = after429.find((s) => s.price === 654.25 && s.kind === 'TREND_BEAR');
   assert.ok(retryRow && retryRow.delivery_status.startsWith('retry:'), `expected retry:<ms>, got ${retryRow?.delivery_status}`);
 
   // Immediate re-tick while still in 120s backoff must NOT hit Telegram
-  await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' });
+  await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' });
   assert.equal(telegramAttempts, attemptsBefore429 + 1);
 
   // Move retry deadline into the past and recover
   telegramMode = 'ok';
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql: "UPDATE signals SET delivery_status = 'retry:1' WHERE id = ?", params: [retryRow.id] }),
   });
-  const afterRetryTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const afterRetryTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(afterRetryTick.results[0].signalsSent, 1);
   assert.equal(telegramSent.length, sentBefore429 + 1);
-  const afterRetryRows = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const afterRetryRows = await (await runtime.dispatchFetch('https://trade.test/__test/signals')).json();
   assert.equal(afterRetryRows.find((s) => s.id === retryRow.id).delivery_status, 'sent');
 
   // 7. Outage catch-up resumes from MAX(ts) - 1d even when >= 500 bars are persisted
-  const countCheck = await (await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  const countCheck = await (await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql: 'SELECT COUNT(*) AS c, MAX(ts) AS max_ts FROM bars_5m WHERE symbol = ?', params: ['QQQ'] }),
@@ -377,13 +377,13 @@ try {
   const expectedResumeStart = new Date(shiftedMaxTs - 86_400_000).toISOString().slice(0, 10);
   const defaultStart = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
   assert.ok(expectedResumeStart < defaultStart, 'expected shifted resume start earlier than 2-day default');
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql: 'UPDATE bars_5m SET ts = ts - ? WHERE symbol = ?', params: [shiftMs, 'QQQ'] }),
   });
   recordedPriceStartDates.length = 0;
-  const catchupTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const catchupTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(catchupTick.ok, true);
   assert.ok(recordedPriceStartDates.length >= 1);
   assert.ok(
@@ -392,7 +392,7 @@ try {
   );
 
   // 7b. Active lease blocks overlapping tick; expired lease is reclaimed and released
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -401,12 +401,12 @@ try {
     }),
   });
   const tiingoBeforeLock = tiingoRequests;
-  const lockedTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const lockedTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(lockedTick.ok, true);
   assert.equal(lockedTick.results[0].skipped, 'locked');
   assert.equal(tiingoRequests, tiingoBeforeLock);
 
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -414,10 +414,10 @@ try {
       params: ['QQQ'],
     }),
   });
-  const reclaimTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const reclaimTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(reclaimTick.ok, true);
   assert.equal(reclaimTick.results[0].skipped, undefined);
-  const leaseAfter = await (await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  const leaseAfter = await (await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql: 'SELECT lease_owner, lease_until FROM ticker_state WHERE symbol = ?', params: ['QQQ'] }),
@@ -467,16 +467,16 @@ try {
      VALUES ('SPY', ?, ?, ?, 1, ?, NULL, NULL, '{}', NULL, NULL, NULL, 0)`,
   ).bind(spySpikeTs - 300_000, spySpikeTs - 300_000, Math.floor((spySpikeTs - 300_000) / 3_600_000) * 3_600_000, new Date().toISOString().slice(0, 10)).run();
 
-  const replayTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const replayTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.equal(replayTick.ok, true);
-  const allSignals = await (await runtime.dispatchFetch('https://trade-bot.test/__test/signals')).json();
+  const allSignals = await (await runtime.dispatchFetch('https://trade.test/__test/signals')).json();
   assert.ok(allSignals.some((s) => s.symbol === 'SPY' && s.kind === 'ANOMALY_UP'), 'expected 16d-old SPY anomaly to be replayed');
   const spyState = await spyDb.prepare("SELECT last_5m_ts, lease_owner FROM ticker_state WHERE symbol = 'SPY'").first();
   assert.equal(spyState.last_5m_ts, spyNewestTs);
   assert.equal(spyState.lease_owner, null);
 
   // 8b. Read-only market API returns overview, chart (5m/15m/1h/1d), and signals with snapped barTime
-  const overviewRes = await runtime.dispatchFetch('https://trade-bot.test/api/market/overview');
+  const overviewRes = await runtime.dispatchFetch('https://trade.test/api/market/overview');
   assert.equal(overviewRes.status, 200);
   const overviewBody = await overviewRes.json();
   assert.equal(overviewBody.ok, true);
@@ -485,7 +485,7 @@ try {
   assert.equal(qqqTicker.metrics?.st1h, undefined, 'must strip internal SuperTrend seed');
 
   for (const tf of ['5m', '15m', '1h', '1d']) {
-    const chartRes = await runtime.dispatchFetch(`https://trade-bot.test/api/market/chart?symbol=QQQ&tf=${tf}`);
+    const chartRes = await runtime.dispatchFetch(`https://trade.test/api/market/chart?symbol=QQQ&tf=${tf}`);
     assert.equal(chartRes.status, 200, `expected 200 for tf=${tf}`);
     const chartBody = await chartRes.json();
     assert.equal(chartBody.ok, true);
@@ -493,7 +493,7 @@ try {
     assert.ok(chartBody.candles.length > 0, `expected candles for tf=${tf}`);
     const boundary = chartBody.candles.at(-2).time;
     const before = tf === '1d' ? Date.parse(boundary) / 1000 : boundary;
-    const page = await runtime.dispatchFetch(`https://trade-bot.test/api/market/chart?symbol=QQQ&tf=${tf}&before=${before}`);
+    const page = await runtime.dispatchFetch(`https://trade.test/api/market/chart?symbol=QQQ&tf=${tf}&before=${before}`);
     assert.equal(page.status, 200);
     const older = await page.json();
     assert.deepEqual(older.candles.at(-1), chartBody.candles.at(-3));
@@ -501,7 +501,7 @@ try {
     assert.ok(Object.values(older.overlays).flat().every((point) => point.time < boundary));
   }
 
-  const sigListRes = await runtime.dispatchFetch('https://trade-bot.test/api/market/signals?symbol=QQQ&limit=20');
+  const sigListRes = await runtime.dispatchFetch('https://trade.test/api/market/signals?symbol=QQQ&limit=20');
   assert.equal(sigListRes.status, 200);
   const sigListBody = await sigListRes.json();
   assert.equal(sigListBody.ok, true);
@@ -509,15 +509,15 @@ try {
   assert.ok(sigListBody.stats.length >= 1);
 
   // 8. Disabled watchlist is honored (no fallback to default QQQ)
-  await runtime.dispatchFetch('https://trade-bot.test/__test/sql', {
+  await runtime.dispatchFetch('https://trade.test/__test/sql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql: 'UPDATE tickers SET enabled = 0' }),
   });
-  const disabledHealth = await (await runtime.dispatchFetch('https://trade-bot.test/health')).json();
+  const disabledHealth = await (await runtime.dispatchFetch('https://trade.test/health')).json();
   assert.deepEqual(disabledHealth.watchlist, []);
   const tiingoBeforeDisabled = tiingoRequests;
-  const disabledTick = await (await runtime.dispatchFetch('https://trade-bot.test/__test/tick', { method: 'POST' })).json();
+  const disabledTick = await (await runtime.dispatchFetch('https://trade.test/__test/tick', { method: 'POST' })).json();
   assert.deepEqual(disabledTick.skipped, 'no_enabled_tickers');
   assert.equal(disabledTick.ok, true);
   assert.deepEqual(disabledTick.results, []);

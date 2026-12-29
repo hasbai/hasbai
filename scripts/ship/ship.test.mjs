@@ -46,16 +46,16 @@ test('resolveScope requires explicit scope on new PR and reuses empty labels on 
   );
 
   const nonUiNew = resolveScope({
-    changedFiles: ['apps/trade-bot/worker/store.ts'],
+    changedFiles: ['apps/trade/worker/store.ts'],
     explicitScope: 'none',
   });
   assert.deepEqual(nonUiNew.labels, []);
   assert.deepEqual(nonUiNew.scopeProjects, []);
-  assert.deepEqual(nonUiNew.changedApps, ['trade-bot']);
+  assert.deepEqual(nonUiNew.changedApps, ['trade']);
   assert.equal(nonUiNew.expectsCi, true);
 
   const reusedEmpty = resolveScope({
-    changedFiles: ['apps/trade-bot/worker/store.ts'],
+    changedFiles: ['apps/trade/worker/store.ts'],
     hasExistingPr: true,
     existingLabels: ['enhancement'],
   });
@@ -73,14 +73,14 @@ test('resolveScope requires explicit scope on new PR and reuses empty labels on 
 
 test('detectChangedApps and buildCheckPlan cover Hasbai apps and tooling', () => {
   assert.deepEqual(
-    detectChangedApps(['apps/blog/src/a.ts', 'apps/trade-bot/worker/store.ts', 'docs/README.md']),
-    ['blog', 'trade-bot'],
+    detectChangedApps(['apps/blog/src/a.ts', 'apps/trade/worker/store.ts', 'docs/README.md']),
+    ['blog', 'trade'],
   );
 
   const plan = buildCheckPlan({
-    changedFiles: ['package.json', 'scripts/ship/cli.mjs', 'scripts/ci/scope.mjs', 'apps/blog/src/a.ts', 'apps/trade-bot/worker/store.ts'],
+    changedFiles: ['package.json', 'scripts/ship/cli.mjs', 'scripts/ci/scope.mjs', 'apps/blog/src/a.ts', 'apps/trade/worker/store.ts'],
     scopeProjects: ['blog'],
-    changedApps: ['blog', 'trade-bot'],
+    changedApps: ['blog', 'trade'],
   }).map(s => s.name);
   for (const expected of [
     'git-diff-check',
@@ -91,11 +91,11 @@ test('detectChangedApps and buildCheckPlan cover Hasbai apps and tooling', () =>
     'blog:typecheck',
     'blog:test',
     'blog:build',
-    'trade-bot:typecheck',
-    'trade-bot:d1-migrate',
-    'trade-bot:test',
-    'trade-bot:test:runtime',
-    'trade-bot:build',
+    'trade:typecheck',
+    'trade:d1-migrate',
+    'trade:test',
+    'trade:test:runtime',
+    'trade:build',
   ]) {
     assert.ok(plan.includes(expected), `missing ${expected}`);
   }
@@ -178,7 +178,7 @@ test('evaluateCodexReview and extractReviewFindings handle state comments, recei
 test('detectChangedApps expands root catalog and lockfile edits to all apps', () => {
   assert.deepEqual(
     detectChangedApps(['pnpm-workspace.yaml', 'pnpm-lock.yaml']),
-    ['financial', 'blog', 'zboard', 'tavern', 'images', 'ai', 'wechat', 'trade-bot'],
+    ['financial', 'blog', 'zboard', 'tavern', 'images', 'ai', 'wechat', 'trade'],
   );
   const plan = buildCheckPlan({
     changedFiles: ['pnpm-workspace.yaml'],
@@ -187,13 +187,13 @@ test('detectChangedApps expands root catalog and lockfile edits to all apps', ()
   }).map(s => s.name);
   assert.ok(plan.includes('check:dependencies'));
   assert.ok(plan.includes('blog:build'));
-  assert.ok(plan.includes('trade-bot:test:runtime'));
+  assert.ok(plan.includes('trade:test:runtime'));
 });
 
 test('matchTriggerPath and selectTriggeredWorkers match Hasbai Cloudflare Builds triggers', () => {
   const triggersByWorker = {
     blog: [{ branch_includes: ['main'], path_includes: ['apps/blog/**', 'packages/**'], path_excludes: [] }],
-    'trade-bot': [{ branch_includes: ['main'], path_includes: ['apps/trade-bot/**', 'packages/**'], path_excludes: [] }],
+    trade: [{ branch_includes: ['main'], path_includes: ['apps/trade/**', 'packages/**'], path_excludes: [] }],
   };
   assert.equal(matchTriggerPath('apps/blog/src/routes/market/+page.svelte', 'apps/blog/**'), true);
   assert.deepEqual(
@@ -202,16 +202,16 @@ test('matchTriggerPath and selectTriggeredWorkers match Hasbai Cloudflare Builds
   );
   assert.deepEqual(
     selectTriggeredWorkers(['packages/ui/src/button.svelte'], triggersByWorker).triggered.map(w => w.worker),
-    ['blog', 'trade-bot'],
+    ['blog', 'trade'],
   );
 
   const missingTrigger = selectTriggeredWorkers(
-    ['apps/trade-bot/worker/market.ts', 'apps/ai/worker/index.ts'],
-    { blog: triggersByWorker.blog, 'trade-bot': [], ai: [] },
+    ['apps/trade/worker/market.ts', 'apps/ai/worker/index.ts'],
+    { blog: triggersByWorker.blog, trade: [], ai: [] },
   );
   assert.deepEqual(missingTrigger.triggered, []);
   assert.deepEqual(missingTrigger.manualNotes, [
     'ai: no Cloudflare Git trigger configured; deploy manually with pnpm --filter ai-service exec wrangler deploy',
-    'trade-bot: no Cloudflare Git trigger configured; deploy manually with pnpm --filter trade-bot exec wrangler deploy',
+    'trade: no Cloudflare Git trigger configured; deploy manually with pnpm --filter trade exec wrangler deploy',
   ]);
 });

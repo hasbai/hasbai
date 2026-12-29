@@ -1,5 +1,5 @@
 {
-  "name": "trade-bot",
+  "name": "trade",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -7,6 +7,7 @@
     "typecheck": "wrangler types worker-env.d.ts && tsc --noEmit",
     "test": "vitest run",
     "test:runtime": "node scripts/check-runtime.mjs",
+    "check:pine": "node --use-env-proxy scripts/check-pine.mjs",
     "build": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
     "deploy": "wrangler deploy"
   },
