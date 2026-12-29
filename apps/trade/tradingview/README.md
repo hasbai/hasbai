@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | 结构与流动性 | 实线 `MSS`（趋势反转）、虚线 `BOS`（趋势延续）、右侧延伸 `BSL` / `SSL` 水平线、原生小三角扫流动性标记 | `swingLen = 5`、`maxStructDraw = 16`、`showSweep = true` |
 | FVG + CE 50% | 看涨/看跌三根 K 线缺口矩形与中轴点线 `CE`；按回补规则自动删除或冻结变淡 | `fvgMaxActive = 6`、`fvgMinAtr = 0.2`、`fvgMitigation = "CE 50%"` |
-| PDH / PDL | 单次非重绘 `request.security` 元组调用 `[high[1], low[1]]` 获取完整昨高/昨低虚线，触及后标注 `✓`（关闭开关时不发起请求） | `showPdhPdl = true`、`extendBars = 12` |
+| PDH / PDL | 日内用单次非重绘 `request.security` 元组调用 `[high[1], low[1]]` 获取完整昨高/昨低；1D 图直接取前一根 K 线；>1D 周期自动隐藏；触及后标注 `✓` | `showPdhPdl = true`、`extendBars = 12` |
 
 告警已内置 `alertcondition`（`Bullish MSS`、`Bearish MSS`、`Bullish FVG`、`Bearish FVG`、`BSL Sweep`、`SSL Sweep`），不增加额外计算开销。
 
