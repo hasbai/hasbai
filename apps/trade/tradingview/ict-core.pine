@@ -255,9 +255,12 @@ if bullFvg or bearFvg
         border_color = isBull ? bullFvgBorder : bearFvgBorder,
         border_width = 1
     )
-    line ceLine = fvgShowCe
-        ? line.new(bar_index - 2, ce, bar_index + extendBars, ce, color = ceLineColor, style = line.style_dotted, width = 1)
-        : line(na)
+    line ceLine = line(na)
+    if fvgShowCe
+        ceLine := line.new(
+            bar_index - 2, ce, bar_index + extendBars, ce,
+            color = ceLineColor, style = line.style_dotted, width = 1
+        )
 
     array.push(fvgBoxes, b)
     array.push(fvgCeLines, ceLine)

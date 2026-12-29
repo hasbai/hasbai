@@ -8,6 +8,20 @@
 2. 新建空白指标，将 [ict-core.pine](ict-core.pine) 全部内容粘贴进去并保存。
 3. 点击 **Add to chart**（添加到图表）。
 
+## 本地编译检查
+
+在粘贴进 TradingView 前，可先在本地运行检查脚本：
+
+```sh
+pnpm --filter trade check:pine
+```
+
+该脚本会先执行离线静态检查（`//@version=6`、制表符缩进、括号配对、括号外 4 倍数空格续行陷阱），再调用 TradingView 官方 `translate_light` 编译接口返回精确的行列号报错与警告（`CE*` / `CW*`）。
+
+- 仅运行离线检查（不联网）：`pnpm --filter trade check:pine -- --offline`
+- 忽略编译器警告：`pnpm --filter trade check:pine -- --allow-warnings`
+- 指定单个或多个文件：`pnpm --filter trade check:pine -- tradingview/ict-core.pine`
+
 ## 使用 Pine Profiler 测速
 
 1. 在 Pine Editor 右上角打开菜单 **More** -> 开启 **Profiler mode**。

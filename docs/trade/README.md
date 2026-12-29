@@ -64,5 +64,6 @@ ORDER BY kind;
 pnpm --filter trade typecheck
 pnpm --filter trade test
 pnpm --filter trade test:runtime
+pnpm --filter trade check:pine
 pnpm --filter trade build
 ```
