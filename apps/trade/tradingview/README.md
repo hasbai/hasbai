@@ -20,15 +20,15 @@
 | --- | --- | --- |
 | 结构与流动性 | 实线 `MSS`（趋势反转）、虚线 `BOS`（趋势延续）、右侧延伸 `BSL` / `SSL` 水平线、原生小三角扫流动性标记 | `swingLen = 5`、`maxStructDraw = 16`、`showSweep = true` |
 | FVG + CE 50% | 看涨/看跌三根 K 线缺口矩形与中轴点线 `CE`；按回补规则自动删除或冻结变淡 | `fvgMaxActive = 6`、`fvgMinAtr = 0.2`、`fvgMitigation = "CE 50%"` |
-| PDH / PDL | 零 `request.security()` 增量计算的昨高/昨低虚线，触及后标注 `✓` | `showPdhPdl = true`、`extendBars = 12` |
+| PDH / PDL | 单次非重绘 `request.security` 元组调用 `[high[1], low[1]]` 获取完整昨高/昨低虚线，触及后标注 `✓`（关闭开关时不发起请求） | `showPdhPdl = true`、`extendBars = 12` |
 
 告警已内置 `alertcondition`（`Bullish MSS`、`Bearish MSS`、`Bullish FVG`、`Bearish FVG`、`BSL Sweep`、`SSL Sweep`），不增加额外计算开销。
 
 ## 性能优化原则（后续扩展须遵守）
 
-- **限定历史窗口**：通过 `calc_bars_count = 1500` 截断超长历史重算。
-- **零 `request.security()`**：日内图表用 `timeframe.change("D")` 增量维护 `PDH/PDL`，避免跨周期上下文切换开销。
+- **限定历史窗口**：通过 `calc_bars_count = 1500` 截断超长历史重算，并显式声明 `max_bars_back(time, 1500)` 及锚点钳制防止 `RE10143` 实时绘图缓冲越界。
+- **最小化 `request.security()`**：仅在开启 `showPdhPdl` 且为日内周期时发起 **1 次** 合并元组请求（`[high[1], low[1]]` + `barmerge.lookahead_on`），确保 `1m` 24 小时图也拿到完整昨高/昨低而不重绘。
 - **零历史回看循环**：所有状态按 `O(1)` 推进；FVG 失效阈值在创建时预计算，每根 K 线仅做最多 `fvgMaxActive` 次浮点比较。
 - **延迟渲染**：活跃 FVG 右边界、`BSL/SSL` 与 `PDH/PDL` 线/标签仅在 `barstate.islast` 统一更新，并复用持久化对象而非每 tick 删除重建。
-- **对象配额隔离**：历史结构突破严格受 `maxStructDraw`（≤ 30）限制，流动性扫荡使用零 label 配额的 `plotshape`，确保活跃关键位绝不被 TradingView FIFO GC 误删。
+- **对象配额隔离**：历史结构突破受 `maxStructDraw`（≤ 30）限制；关闭 `fvgDeleteMitigated` 时已回补 FVG 另入独立 `fvgMitigatedBoxes`（上限 `40 - fvgMaxActive`）确保总数 ≤ 40、绝不挤占活跃 FVG；流动性扫荡使用零 label 配额的 `plotshape`。
 - **Pine v6 惰性求值安全**：`ta.pivothigh`、`ta.pivotlow`、`ta.atr` 与 `timeframe.change` 均置于顶层无条件调用。

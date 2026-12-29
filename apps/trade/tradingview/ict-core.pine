@@ -9,6 +9,13 @@ indicator(
     max_labels_count = 60
 )
 
+const int MAX_TOTAL_BOXES = 40
+const int TIME_BUFFER_BARS = 1500
+
+// Explicitly size `time` history buffer so first-execution realtime drawings
+// in barstate.islast cannot trigger RE10143 on deep historical anchors.
+max_bars_back(time, TIME_BUFFER_BARS)
+
 // =============================================================================
 // Inputs
 // =============================================================================
@@ -51,6 +58,7 @@ color labelTextCol  = color.white
 
 // 0 = Touch, 1 = CE 50%, 2 = Full
 int mitMode = fvgMitigation == "Touch" ? 0 : fvgMitigation == "CE 50%" ? 1 : 2
+int maxMitigatedDraw = MAX_TOTAL_BOXES - fvgMaxActive
 
 // =============================================================================
 // Unconditional Top-Level Stateful Calls (Pine v6 lazy-eval safe)
@@ -184,10 +192,11 @@ plotshape(
 // =============================================================================
 // Module 2: Fair Value Gaps (FVG + CE 50%) — Bounded Pool O(fvgMaxActive)
 // =============================================================================
-var array<box>   fvgBoxes   = array.new<box>()
-var array<line>  fvgCeLines = array.new<line>()
-var array<float> fvgTrigs   = array.new<float>()
-var array<bool>  fvgBulls   = array.new<bool>()
+var array<box>   fvgBoxes          = array.new<box>()
+var array<box>   fvgMitigatedBoxes = array.new<box>()
+var array<line>  fvgCeLines        = array.new<line>()
+var array<float> fvgTrigs          = array.new<float>()
+var array<bool>  fvgBulls          = array.new<bool>()
 
 // Mitigate existing active FVGs BEFORE creating a new one on this bar
 int fvgCount = array.size(fvgBoxes)
@@ -206,12 +215,16 @@ if fvgCount > 0
                 if not na(ce)
                     line.delete(ce)
             else
-                // Freeze mitigated box at current bar and drop CE line to save line quota
+                // Freeze mitigated box in a separate bounded pool so total boxes never
+                // exceed max_boxes_count and GC cannot evict active FVGs.
                 box.set_right(b, bar_index)
                 box.set_bgcolor(b, isBull ? bullFvgFade : bearFvgFade)
                 box.set_border_color(b, fadedBorder)
                 if not na(ce)
                     line.delete(ce)
+                if array.size(fvgMitigatedBoxes) >= maxMitigatedDraw
+                    box.delete(array.shift(fvgMitigatedBoxes))
+                array.push(fvgMitigatedBoxes, b)
 
 float minGap   = (fvgMinAtr > 0.0 and not na(atrVal)) ? atrVal * fvgMinAtr : 0.0
 bool  bullFvg  = showFvg and bar_index >= 2 and low > high[2] and close[1] > open[1] and (low - high[2]) >= minGap
@@ -248,44 +261,37 @@ if bullFvg or bearFvg
     array.push(fvgBulls, isBull)
 
 // =============================================================================
-// Module 3: Previous Day High / Low (Zero request.security()) — O(1)
+// Module 3: Previous Day High / Low (Single Non-Repainting Tuple Call)
 // =============================================================================
-var float curDayHigh  = na
-var float curDayLow   = na
-var float pdh         = na
-var float pdl         = na
-var int   dayStartBar = na
-var bool  pdhSwept    = false
-var bool  pdlSwept    = false
+float pdh = na
+float pdl = na
+var int  dayStartBar = na
+var bool pdhSwept    = false
+var bool pdlSwept    = false
 
-if timeframe.isintraday
-    if isNewDay or na(curDayHigh)
-        if not na(curDayHigh)
-            pdh         := curDayHigh
-            pdl         := curDayLow
+if showPdhPdl
+    if timeframe.isintraday
+        [reqPdh, reqPdl] = request.security(
+            syminfo.tickerid, "D", [high[1], low[1]],
+            lookahead = barmerge.lookahead_on
+        )
+        pdh := reqPdh
+        pdl := reqPdl
+        if isNewDay or na(dayStartBar)
             dayStartBar := bar_index
             pdhSwept    := false
             pdlSwept    := false
-        curDayHigh := high
-        curDayLow  := low
-        if na(dayStartBar)
-            dayStartBar := bar_index
     else
-        if high > curDayHigh
-            curDayHigh := high
-        if low < curDayLow
-            curDayLow := low
-else
-    pdh         := high[1]
-    pdl         := low[1]
-    dayStartBar := bar_index
-    pdhSwept    := false
-    pdlSwept    := false
+        pdh         := high[1]
+        pdl         := low[1]
+        dayStartBar := bar_index
+        pdhSwept    := false
+        pdlSwept    := false
 
-if not na(pdh) and high >= pdh
-    pdhSwept := true
-if not na(pdl) and low <= pdl
-    pdlSwept := true
+    if not na(pdh) and high >= pdh
+        pdhSwept := true
+    if not na(pdl) and low <= pdl
+        pdlSwept := true
 
 // =============================================================================
 // Deferred Rendering: Update Active Edges & Persistent Levels ONLY on Last Bar
@@ -300,7 +306,8 @@ var line  pdlLine  = line(na)
 var label pdlLabel = label(na)
 
 if barstate.islast
-    int rightX = bar_index + extendBars
+    int rightX       = bar_index + extendBars
+    int minAnchorBar = math.max(0, bar_index - (TIME_BUFFER_BARS - 1))
 
     // Extend active FVG right edges once on the last bar
     int activeFvgN = array.size(fvgBoxes)
@@ -313,12 +320,13 @@ if barstate.islast
 
     // Active BSL line & label
     if showLiqLines and bslActive and not na(bslPrice) and not na(bslBar)
+        int bslX1 = math.max(bslBar, minAnchorBar)
         string bslTxt = bslSwept ? "BSL (swept)" : "BSL"
         if na(bslLine)
-            bslLine  := line.new(bslBar, bslPrice, rightX, bslPrice, color = liqColor, style = line.style_dotted, width = 1)
+            bslLine  := line.new(bslX1, bslPrice, rightX, bslPrice, color = liqColor, style = line.style_dotted, width = 1)
             bslLabel := label.new(rightX, bslPrice, bslTxt, style = label.style_label_left, color = color.new(liqColor, 20), textcolor = labelTextCol, size = size.tiny)
         else
-            line.set_xy1(bslLine, bslBar, bslPrice)
+            line.set_xy1(bslLine, bslX1, bslPrice)
             line.set_xy2(bslLine, rightX, bslPrice)
             label.set_xy(bslLabel, rightX, bslPrice)
             label.set_text(bslLabel, bslTxt)
@@ -330,12 +338,13 @@ if barstate.islast
 
     // Active SSL line & label
     if showLiqLines and sslActive and not na(sslPrice) and not na(sslBar)
+        int sslX1 = math.max(sslBar, minAnchorBar)
         string sslTxt = sslSwept ? "SSL (swept)" : "SSL"
         if na(sslLine)
-            sslLine  := line.new(sslBar, sslPrice, rightX, sslPrice, color = liqColor, style = line.style_dotted, width = 1)
+            sslLine  := line.new(sslX1, sslPrice, rightX, sslPrice, color = liqColor, style = line.style_dotted, width = 1)
             sslLabel := label.new(rightX, sslPrice, sslTxt, style = label.style_label_left, color = color.new(liqColor, 20), textcolor = labelTextCol, size = size.tiny)
         else
-            line.set_xy1(sslLine, sslBar, sslPrice)
+            line.set_xy1(sslLine, sslX1, sslPrice)
             line.set_xy2(sslLine, rightX, sslPrice)
             label.set_xy(sslLabel, rightX, sslPrice)
             label.set_text(sslLabel, sslTxt)
@@ -346,7 +355,7 @@ if barstate.islast
         sslLabel := label(na)
 
     // PDH line & label
-    int pdStart = na(dayStartBar) ? bar_index : dayStartBar
+    int pdStart = math.max(na(dayStartBar) ? bar_index : dayStartBar, minAnchorBar)
     if showPdhPdl and not na(pdh)
         string pdhTxt = pdhSwept ? "PDH ✓" : "PDH"
         if na(pdhLine)
