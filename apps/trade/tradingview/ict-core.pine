@@ -26,6 +26,7 @@ const string grpStyle  = "4. Colors"
 
 bool   showStruct         = input.bool(true, "Show MSS / BOS", group = grpStruct)
 bool   showLiqLines       = input.bool(true, "Show Active BSL / SSL Lines", group = grpStruct)
+bool   showDol            = input.bool(true, "Show DOL (Nearest Untouched Levels)", group = grpStruct)
 bool   showSweep          = input.bool(true, "Show Liquidity Sweeps", group = grpStruct)
 int    swingLen           = input.int(5, "Swing Length", minval = 2, maxval = 20, group = grpStruct)
 int    maxStructDraw      = input.int(16, "Max Structure Breaks Drawn", minval = 4, maxval = 30, group = grpStruct)
@@ -33,8 +34,8 @@ int    extendBars         = input.int(12, "Right Extension (Bars)", minval = 2, 
 
 bool   showFvg            = input.bool(true, "Show FVG", group = grpFvg)
 int    fvgMaxActive       = input.int(6, "Max Active FVGs", minval = 1, maxval = 15, group = grpFvg)
-float  fvgMinAtr          = input.float(0.2, "Min Gap Size (x ATR14)", minval = 0.0, maxval = 3.0, step = 0.1, group = grpFvg)
-string fvgMitigation      = input.string("CE 50%", "Mitigation Rule", options = ["Touch", "CE 50%", "Full"], group = grpFvg)
+float  fvgMinAtr          = input.float(0.1, "Min Gap Size (x ATR14)", minval = 0.0, maxval = 3.0, step = 0.1, group = grpFvg)
+string fvgMitigation      = input.string("Close beyond", "Mitigation Rule", options = ["Touch", "CE 50%", "Full", "Close beyond"], group = grpFvg)
 bool   fvgDeleteMitigated = input.bool(true, "Delete Mitigated FVGs", group = grpFvg)
 bool   fvgShowCe          = input.bool(true, "Show CE (50% Midpoint)", group = grpFvg)
 
@@ -56,7 +57,8 @@ color fadedBorder   = color.new(color.gray, 82)
 color ceLineColor   = color.new(color.gray, 40)
 color labelTextCol  = color.white
 
-// 0 = Touch, 1 = CE 50%, 2 = Full
+// Full and Close beyond share the far edge.
+bool closeBeyond = fvgMitigation == "Close beyond"
 int mitMode = fvgMitigation == "Touch" ? 0 : fvgMitigation == "CE 50%" ? 1 : 2
 int maxMitigatedDraw = MAX_TOTAL_BOXES - fvgMaxActive
 
@@ -75,11 +77,13 @@ var float bslPrice  = na
 var int   bslBar    = na
 var bool  bslActive = false
 var bool  bslSwept  = false
+var bool  bslTouched = false
 
 var float sslPrice  = na
 var int   sslBar    = na
 var bool  sslActive = false
 var bool  sslSwept  = false
+var bool  sslTouched = false
 
 // 0 = undefined, 1 = bullish, -1 = bearish
 var int trend = 0
@@ -92,12 +96,14 @@ if not na(ph)
     bslBar    := bar_index - swingLen
     bslActive := true
     bslSwept  := false
+    bslTouched := false
 
 if not na(pl)
     sslPrice  := pl
     sslBar    := bar_index - swingLen
     sslActive := true
     sslSwept  := false
+    sslTouched := false
 
 bool bullMss   = false
 bool bearMss   = false
@@ -166,6 +172,12 @@ if sslActive and not na(sslPrice) and close < sslPrice
         array.push(structLines, l)
         array.push(structLabels, lb)
 
+if bslActive and high >= bslPrice
+    bslTouched := true
+
+if sslActive and low <= sslPrice
+    sslTouched := true
+
 // Liquidity sweeps (wick through level, close back inside)
 if bslActive and not bslSwept and not na(bslPrice) and high > bslPrice and close <= bslPrice
     bslSwept := true
@@ -208,7 +220,9 @@ if fvgCount > 0
     for i = fvgCount - 1 to 0
         bool  isBull = array.get(fvgBulls, i)
         float trig   = array.get(fvgTrigs, i)
-        bool  hit    = isBull ? low <= trig : high >= trig
+        bool hit = isBull ? low <= trig : high >= trig
+        if closeBeyond
+            hit := barstate.isconfirmed and (isBull ? close < trig : close > trig)
         if hit
             box  b  = array.remove(fvgBoxes, i)
             line ce = array.remove(fvgCeLines, i)
@@ -231,8 +245,8 @@ if fvgCount > 0
                 array.push(fvgMitigatedBoxes, b)
 
 float minGap   = (fvgMinAtr > 0.0 and not na(atrVal)) ? atrVal * fvgMinAtr : 0.0
-bool  bullFvg  = showFvg and bar_index >= 2 and low > high[2] and close[1] > open[1] and (low - high[2]) >= minGap
-bool  bearFvg  = showFvg and bar_index >= 2 and high < low[2] and close[1] < open[1] and (low[2] - high) >= minGap
+bool  bullFvg  = showFvg and barstate.isconfirmed and bar_index >= 2 and low > high[2] and close[1] > open[1] and (low - high[2]) >= minGap
+bool  bearFvg  = showFvg and barstate.isconfirmed and bar_index >= 2 and high < low[2] and close[1] < open[1] and (low[2] - high) >= minGap
 
 if bullFvg or bearFvg
     bool  isBull = bullFvg
@@ -276,7 +290,7 @@ var int  dayStartBar = na
 var bool pdhSwept    = false
 var bool pdlSwept    = false
 
-if showPdhPdl
+if showPdhPdl or showDol
     if timeframe.isintraday
         [reqPdh, reqPdl] = request.security(
             syminfo.tickerid, "D", [high[1], low[1]],
@@ -324,10 +338,24 @@ if barstate.islast
             if not na(ce)
                 line.set_x2(ce, rightX)
 
+    // DOL candidates share existing levels. Prefer the swing on a tie.
+    bool swingUp = showDol and bslActive and not bslTouched
+    bool swingDown = showDol and sslActive and not sslTouched
+    bool dayUp = showDol and not na(pdh) and not pdhSwept
+    bool dayDown = showDol and not na(pdl) and not pdlSwept
+    bool dolPdh = dayUp and (not swingUp or pdh < bslPrice)
+    bool dolPdl = dayDown and (not swingDown or pdl > sslPrice)
+    bool dolBsl = swingUp and not dolPdh
+    bool dolSsl = swingDown and not dolPdl
+    bool sameHigh = dolBsl and dayUp and bslPrice == pdh
+    bool sameLow = dolSsl and dayDown and sslPrice == pdl
+
     // Active BSL line & label
-    if showLiqLines and bslActive and not na(bslPrice) and not na(bslBar)
+    if (showLiqLines or dolBsl) and bslActive and not na(bslPrice) and not na(bslBar)
         int bslX1 = math.max(bslBar, minAnchorBar)
         string bslTxt = bslSwept ? "BSL (swept)" : "BSL"
+        if dolBsl
+            bslTxt := "DOL ↑ " + (sameHigh ? "BSL/PDH" : "BSL") + " " + str.tostring(bslPrice, format.mintick)
         if na(bslLine)
             bslLine  := line.new(bslX1, bslPrice, rightX, bslPrice, color = liqColor, style = line.style_dotted, width = 1)
             bslLabel := label.new(rightX, bslPrice, bslTxt, style = label.style_label_left, color = color.new(liqColor, 20), textcolor = labelTextCol, size = size.tiny)
@@ -343,9 +371,11 @@ if barstate.islast
         bslLabel := label(na)
 
     // Active SSL line & label
-    if showLiqLines and sslActive and not na(sslPrice) and not na(sslBar)
+    if (showLiqLines or dolSsl) and sslActive and not na(sslPrice) and not na(sslBar)
         int sslX1 = math.max(sslBar, minAnchorBar)
         string sslTxt = sslSwept ? "SSL (swept)" : "SSL"
+        if dolSsl
+            sslTxt := "DOL ↓ " + (sameLow ? "SSL/PDL" : "SSL") + " " + str.tostring(sslPrice, format.mintick)
         if na(sslLine)
             sslLine  := line.new(sslX1, sslPrice, rightX, sslPrice, color = liqColor, style = line.style_dotted, width = 1)
             sslLabel := label.new(rightX, sslPrice, sslTxt, style = label.style_label_left, color = color.new(liqColor, 20), textcolor = labelTextCol, size = size.tiny)
@@ -362,8 +392,10 @@ if barstate.islast
 
     // PDH line & label
     int pdStart = math.max(na(dayStartBar) ? bar_index : dayStartBar, minAnchorBar)
-    if showPdhPdl and not na(pdh)
+    if (showPdhPdl or dolPdh) and not sameHigh and not na(pdh)
         string pdhTxt = pdhSwept ? "PDH ✓" : "PDH"
+        if dolPdh
+            pdhTxt := "DOL ↑ PDH " + str.tostring(pdh, format.mintick)
         if na(pdhLine)
             pdhLine  := line.new(pdStart, pdh, rightX, pdh, color = pdhColor, style = line.style_dashed, width = 1)
             pdhLabel := label.new(rightX, pdh, pdhTxt, style = label.style_label_left, color = color.new(pdhColor, 15), textcolor = labelTextCol, size = size.tiny)
@@ -379,8 +411,10 @@ if barstate.islast
         pdhLabel := label(na)
 
     // PDL line & label
-    if showPdhPdl and not na(pdl)
+    if (showPdhPdl or dolPdl) and not sameLow and not na(pdl)
         string pdlTxt = pdlSwept ? "PDL ✓" : "PDL"
+        if dolPdl
+            pdlTxt := "DOL ↓ PDL " + str.tostring(pdl, format.mintick)
         if na(pdlLine)
             pdlLine  := line.new(pdStart, pdl, rightX, pdl, color = pdhColor, style = line.style_dashed, width = 1)
             pdlLabel := label.new(rightX, pdl, pdlTxt, style = label.style_label_left, color = color.new(pdhColor, 15), textcolor = labelTextCol, size = size.tiny)
